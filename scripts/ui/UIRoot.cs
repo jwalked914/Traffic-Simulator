@@ -21,6 +21,7 @@ public partial class UIRoot : CanvasLayer
 	private RoadGraph _roads;
 	private PasteController _paste;
 	private SettingsPopup settingsWindow;
+	private DriverPersonalitiesDialog _driverPersonalities;
 
 	private AcceptDialog _resultsDialog;
 	private bool _simulationWasRunning;
@@ -46,6 +47,7 @@ public partial class UIRoot : CanvasLayer
 		_grid = GetNode<GridView>("../World/GridView");
 		_simulationPanel = GetNode<SimManagerPanel>("SimManagerPanel");
 		_paste = GetNode<PasteController>("../World/PasteController");
+		_driverPersonalities = GetNode<DriverPersonalitiesDialog>("DriverPersonalitiesDialog");
 		settingsWindow = new SettingsPopup();
 		AddChild(settingsWindow);
 
@@ -339,6 +341,11 @@ public partial class UIRoot : CanvasLayer
 
 			case 7: // close app
 				GetTree().Quit();
+				break;
+
+			case 8:
+				if (IsSimulating) _simulationPanel.SetMessage("Stop the simulation before changing driver personalities.");
+				else _driverPersonalities.Open();
 				break;
 		}
 	}

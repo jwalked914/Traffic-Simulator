@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 public enum DriverPersonality
 {
-    Cautious,
+    Passive,
     Normal,
     Aggressive
 }
@@ -36,29 +36,11 @@ public partial class Driver : Node2D
     private bool _hasTunnelOpenings;
     private bool _hasLeftTunnel;
     private bool _enteringTunnel;
+    private float _speedOffsetMph;
 
-    //sets speed based on personality
     private float GetSpeedForLimit(float speedLimit)
     {
-        float targetSpeed = speedLimit;
-        switch (Personality)
-        {
-            case DriverPersonality.Cautious:
-                targetSpeed -= 5.0f;
-                break;
-
-            case DriverPersonality.Normal:
-                //normal drivers follow speed limit
-                break;
-
-            case DriverPersonality.Aggressive:
-                targetSpeed += 10.0f;
-                break;
-        }
-
-        //convert mph to units for simulation
-        // 35 mph, normal at 120 units per second
-        return targetSpeed * (120.0f / 35.0f);
+        return Mathf.Max(1.0f, speedLimit + _speedOffsetMph) * (120.0f / 35.0f);
     }
 
     //calculate how long a rouet should take for travel time stats
@@ -137,7 +119,13 @@ public partial class Driver : Node2D
 
     public override void _Ready()
     {
-        // Set driver's speed from personality (default befor on road)
+        // keep the same offset when the driver changes roads
+        _speedOffsetMph = Personality switch
+        {
+            DriverPersonality.Passive => -Random.RandfRange(5.0f, 10.0f),
+            DriverPersonality.Aggressive => Random.RandfRange(5.0f, 10.0f),
+            _ => 0.0f
+        };
         Speed = GetSpeedForLimit(35.0f);
 
         // choose color for car
@@ -170,6 +158,7 @@ public partial class Driver : Node2D
 
     private const float SafeFollowDistance = 32.0f;
     private const float DetectionDistance = 70.0f;
+    private const float AggressiveFollowRange = 48.0f;
     private const float LaneDetectionWidth = 10.0f;
 
     //distance for cars crossing directions
@@ -268,6 +257,7 @@ public partial class Driver : Node2D
         }
 
         Vector2 sideDirection = new Vector2(-direction.Y, direction.X);
+        float followRange = Personality == DriverPersonality.Aggressive ? AggressiveFollowRange : DetectionDistance;
 
         foreach (Driver other in _otherDrivers)
         {
@@ -316,7 +306,7 @@ public partial class Driver : Node2D
             float sideDistance = Mathf.Abs(difference.Dot(sideDirection));
 
             // only check cars in same lane
-            if (distanceAhead > 0 && distanceAhead < DetectionDistance && sideDistance < LaneDetectionWidth)
+            if (distanceAhead > 0 && distanceAhead < followRange && sideDistance < LaneDetectionWidth)
             {
                 if (distanceAhead <= SafeFollowDistance)
                 {
@@ -324,7 +314,7 @@ public partial class Driver : Node2D
                 }
 
                 // slow down when approaching another car
-                float speedFactor = Mathf.Clamp((distanceAhead - SafeFollowDistance) / (DetectionDistance - SafeFollowDistance), 0.0f, 1.0f);
+                float speedFactor = (distanceAhead - SafeFollowDistance) / (followRange - SafeFollowDistance);
 
                 movementSpeed = Mathf.Min(movementSpeed, Speed * speedFactor);
 
