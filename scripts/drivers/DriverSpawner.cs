@@ -127,7 +127,7 @@ public partial class DriverSpawner : Node2D
 	private sealed class SpawnPlan
 	{
 		public Structure Source;
-		public DriverTrip Trip;
+		public DriverTrip[] Trips;
 		public int Spawned;
 	}
 
@@ -197,7 +197,10 @@ public partial class DriverSpawner : Node2D
 				return false;
 			}
 
-			_plans.Add(new SpawnPlan { Source = source, Trip = trips.MinBy(trip => trip.Outbound.Distance) });
+			DriverTrip[] destinations = resident
+				? trips.OrderBy(trip => trip.Outbound.Distance).ToArray()
+				: [trips.MinBy(trip => trip.Outbound.Distance)];
+			_plans.Add(new SpawnPlan { Source = source, Trips = destinations });
 		}
 
 		if (_plans.Count == 0)
@@ -255,7 +258,7 @@ public partial class DriverSpawner : Node2D
 		Vector2 sourceOpening = GetOpening(plan.Source);
 		Vector2 sourceDirection = GetFacingDirection(plan.Source);
 		bool resident = plan.Source.Type == StructureType.House;
-		DriverTrip trip = plan.Trip;
+		DriverTrip trip = plan.Trips[plan.Spawned % plan.Trips.Length];
 		if (resident && !IsHomeClear(plan.Source, departing: true)) return false;
 
 		Vector2 sourceMouth = ProjectToOpening(trip.Outbound.Points[0], sourceOpening, sourceDirection);
@@ -293,6 +296,7 @@ public partial class DriverSpawner : Node2D
 		{
 			Name = $"Driver{SpawnedCount + 1}",
 			DriverId = SpawnedCount + 1,
+			Personality = ChoosePersonality(),
 			SourceLane = plan.Source.ExitLane.Id,
 			DestinationLane = trip.Destination.EntryLane.Id
 		};
@@ -312,6 +316,17 @@ public partial class DriverSpawner : Node2D
 		plan.Spawned++;
 		SpawnedCount++;
 		return true;
+	}
+
+	private static DriverPersonality ChoosePersonality()
+	{
+		int roll = GD.RandRange(0, 99);
+		if (roll < DesignSettings.PassiveDriverPercent) return DriverPersonality.Passive;
+		if (roll < DesignSettings.PassiveDriverPercent + DesignSettings.AggressiveDriverPercent)
+		{
+			return DriverPersonality.Aggressive;
+		}
+		return DriverPersonality.Normal;
 	}
 
 	// finds the shortest road route and keeps its speed limits

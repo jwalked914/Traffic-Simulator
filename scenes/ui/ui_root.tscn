@@ -13,11 +13,14 @@
 [ext_resource type="Texture2D" uid="uid://c4u505ef7usoj" path="res://assets/flag_white.svg" id="9_gluwf"]
 [ext_resource type="Script" uid="uid://yhhibaki8f66" path="res://scripts/ui/CheckpointTimeline.cs" id="10_ah7cs"]
 [ext_resource type="Texture2D" uid="uid://bpcjhkc06ry7g" path="res://assets/reset_white.svg" id="10_wuol3"]
+[ext_resource type="PackedScene" path="res://scenes/ui/driver_personalities_dialog.tscn" id="11_personalities"]
 
 [node name="UI" type="CanvasLayer" unique_id=1696535506]
 script = ExtResource("1_f5wd2")
 
 [node name="ToolBox" parent="." unique_id=1891143928 instance=ExtResource("1_kafpn")]
+
+[node name="DriverPersonalitiesDialog" parent="." instance=ExtResource("11_personalities")]
 
 [node name="InspectorPanel" parent="." unique_id=1062938724 instance=ExtResource("2_f5wd2")]
 anchors_preset = 6
