@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Linq;
+using System.Collections.Generic;
 
 public partial class UIRoot : CanvasLayer
 {
@@ -25,6 +26,19 @@ public partial class UIRoot : CanvasLayer
 
 	private AcceptDialog _resultsDialog;
 	private bool _simulationWasRunning;
+
+	private class ScoreRecord
+	{
+		public string Name {get; set;}
+		public double TotalScore { get; set;}
+		public string Breakdown { get; set;}
+	}
+
+	private readonly List<ScoreRecord> _scoreHistory = new();
+
+	private Button _scoresButton;
+	private PanelContainer _scoresPanel;
+	private VBoxContainer _scoresList;
 
 	// save/load dialogs
 	private FileDialog _fileDialog;
@@ -102,6 +116,8 @@ public partial class UIRoot : CanvasLayer
 		};
 		AddChild(_resultsDialog);
 
+		CreateScoresMenu();
+
 		_toolBox.ToolSelected += OnToolSelected;
 		_inspector.DraftChanged += _structures.SetDraft;
 		_inspector.ApplyRequested += ApplyStructure;
@@ -123,6 +139,110 @@ public partial class UIRoot : CanvasLayer
 		}
 
 		RefreshSimulationControls();
+	}
+
+	private void CreateScoresMenu()
+	{
+		_scoresButton = new Button
+		{
+			Text = "Scores",
+			CustomMinimumSize = new Vector2(130, 36)
+		};
+
+		_scoresButton.AnchorLeft = 1;
+		_scoresButton.AnchorRight = 1;
+		_scoresButton.AnchorTop = 0;
+		_scoresButton.AnchorBottom = 0;
+
+		_scoresButton.OffsetLeft = -142;
+		_scoresButton.OffsetRight = -12;
+		_scoresButton.OffsetTop = 12;
+		_scoresButton.OffsetBottom = 48;
+
+		AddChild(_scoresButton);
+
+		_scoresButton.Pressed += () =>
+		{
+			_scoresPanel.Visible = !_scoresPanel.Visible;
+		};
+
+		_scoresPanel = new PanelContainer();
+
+		_scoresPanel.AnchorLeft = 1;
+		_scoresPanel.AnchorRight = 1;
+		_scoresPanel.AnchorTop = 0;
+		_scoresPanel.AnchorBottom = 0;
+
+   		_scoresPanel.OffsetLeft = -262;
+		_scoresPanel.OffsetRight = -12;
+		_scoresPanel.OffsetTop = 54;
+		_scoresPanel.OffsetBottom = 300;
+
+		_scoresPanel.Visible = false;
+		AddChild(_scoresPanel);
+
+		ScrollContainer scroll = new ScrollContainer
+		{
+			CustomMinimumSize = new Vector2(240, 230),
+			HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+			VerticalScrollMode = ScrollContainer.ScrollMode.Auto
+		};
+
+		_scoresPanel.AddChild(scroll);
+		_scoresList = new VBoxContainer
+		{
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+		};
+
+		scroll.AddChild(_scoresList);
+		RefreshScoresMenu();
+	}
+
+	private void RefreshScoresMenu()
+	{
+		foreach (Node child in _scoresList.GetChildren())
+		{
+			_scoresList.RemoveChild(child);
+			child.QueueFree();
+		}
+
+		if (_scoreHistory.Count == 0)
+		{
+			Label emptyLabel = new Label
+			{
+				Text = "No simulation scores yet.",
+				HorizontalAlignment = HorizontalAlignment.Center
+			};
+
+			_scoresList.AddChild(emptyLabel);
+			return;
+		}
+
+		foreach (ScoreRecord record in _scoreHistory)
+		{
+			Button scoreButton = new Button
+			{
+				Text = $"{record.Name} - {record.TotalScore:F0}/100",
+				CustomMinimumSize = new Vector2(220, 36),
+				SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+			};
+
+			ScoreRecord selectedRecord = record;
+
+			scoreButton.Pressed += () =>
+			{
+				ShowSavedScore(selectedRecord);
+			};
+
+			_scoresList.AddChild(scoreButton);
+		}
+	}
+
+	private void ShowSavedScore (ScoreRecord record)
+	{
+		_resultsDialog.Title = record.Name;
+		_resultsDialog.DialogText = record.Breakdown;
+		_resultsDialog.PopupCentered();
 	}
 
 	// handles all keyboard shortcuts
@@ -352,6 +472,7 @@ public partial class UIRoot : CanvasLayer
 
 	private void NewScenario()
 	{
+		ClearScoreHistory();
 		_scenario.NewScenario();
 		_toolBox.SelectTool(ToolType.None);
 	}
@@ -385,6 +506,11 @@ public partial class UIRoot : CanvasLayer
 		}
 
 		ImportResult result = _scenario.LoadFrom(path);
+
+		if (result.Success)
+		{
+			ClearScoreHistory();
+		}
 		_toolBox.SelectTool(ToolType.None);   // same reset as New
 		ReportErrors(result);
 	}
@@ -415,8 +541,26 @@ public partial class UIRoot : CanvasLayer
         	$"Average Congestion: {_drivers.AverageCongestionPercent:F1}%\n" +
         	$"Completion Rate: {_drivers.CompletionRatePercent:F1}%";
 
-    	_resultsDialog.DialogText = results;
+		ScoreRecord record = new ScoreRecord
+		{
+			Name = $"Sim {_scoreHistory.Count + 1}",
+			TotalScore = _drivers.TotalScore,
+			Breakdown = results
+		};
+
+		_scoreHistory.Add(record);
+		RefreshScoresMenu();
+		_scoresPanel.Visible = false;
+		_resultsDialog.Title = record.Name;
+    	_resultsDialog.DialogText = record.Breakdown;
     	_resultsDialog.PopupCentered();
+	}
+
+	private void ClearScoreHistory()
+	{
+		_scoreHistory.Clear();
+		_scoresPanel.Visible = false;
+		RefreshScoresMenu();
 	}
 
 	private void OnDayEnded()
