@@ -20,7 +20,7 @@ script = ExtResource("1_f5wd2")
 
 [node name="ToolBox" parent="." unique_id=1891143928 instance=ExtResource("1_kafpn")]
 
-[node name="DriverPersonalitiesDialog" parent="." instance=ExtResource("11_personalities")]
+[node name="DriverPersonalitiesDialog" parent="." unique_id=1007937669 instance=ExtResource("11_personalities")]
 
 [node name="InspectorPanel" parent="." unique_id=1062938724 instance=ExtResource("2_f5wd2")]
 anchors_preset = 6

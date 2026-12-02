@@ -397,7 +397,7 @@ public partial class InspectorPanel : Control
         if (_selectedStructure == null)
         {
             var parking = new ParkingLayout(Vector2I.Zero, ChosenSize, ChosenParkingRows, _cellSize, _roadWidth);
-            _detailsLabel.Text = $"Parking capacity: {parking.Capacity}\n";
+			_detailsLabel.Text = $"Parking capacity: {parking.Capacity}\n";
             return;
         }
 

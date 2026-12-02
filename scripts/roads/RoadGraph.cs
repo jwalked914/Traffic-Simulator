@@ -625,13 +625,27 @@ public partial class RoadGraph : Node2D
 		QueueRedraw();
 	}
 
-	private void NotifyRoadsChanged()
-	{
-		ClearSelection();
-		if (_batchDepth > 0) _changedWhileBatching = true;
-		else RoadsChanged?.Invoke();
-	}
-	// starts a deletion box at the cell under the cursor
+    private void NotifyRoadsChanged()
+    {
+        ClearSelection();
+        if (_batchDepth > 0) _changedWhileBatching = true;
+        else RoadsChanged?.Invoke();
+    }
+
+    public bool SplitRoadAt(Vector2I cell)
+    {
+        if (_roadNetwork == null || _ui.IsSimulating)
+            return false;
+
+        if (!_roadNetwork.SplitSegmentsAt(cell))
+            return false;
+
+        NotifyRoadsChanged();
+        QueueRedraw();
+        return true;
+    }
+
+   	// starts a deletion box at the cell under the cursor
 	private void BeginRectDrag()
 	{
 		_rectDeletes = _ui.CurrentTool == ToolType.Erase;

@@ -62,10 +62,10 @@ public class RoadNetwork
 		_segments.Add(segment);
 		ConnectThroughLanes(junctionA);
 		ConnectThroughLanes(junctionB);
-		
+
 		return segment;
 	}
-	
+
 	// splits a dragged path at junctions and skips road sections already occupied
 	public List<RoadSegment> AddPath(IReadOnlyList<Vector2I> path, float speedLimit = 35.0f)
 	{
@@ -125,7 +125,7 @@ public class RoadNetwork
 		}
 		return false;
 	}
-	
+
 
 	public void RemoveSegment(RoadSegment segment)
 	{
@@ -142,7 +142,7 @@ public class RoadNetwork
 		RemoveSegmentLanesFromJunction(segment, segment.A);
 		RemoveSegmentLanesFromJunction(segment, segment.B);
 	}
-	
+
 	private bool IsSegmentEndpoint(Vector2I cell)
 	{
 		return _segments.Any(s => s.A == cell || s.B == cell);
@@ -179,49 +179,50 @@ public class RoadNetwork
 		else _signals[cell] = signal;
 		return true;
 	}
-	
+
 	private bool SegmentExistsBetween(Vector2I a, Vector2I b)
 	{
 		return _segments.Any(s => s.Path.Count == 2 &&
 			((s.A == a && s.B == b) || (s.A == b && s.B == a)));
 	}
-	
-	private void SplitSegmentsAt(Vector2I cell)
+
+	public bool SplitSegmentsAt(Vector2I cell)
 	{
 		foreach (RoadSegment segment in _segments.ToList())
 		{
 			int index = -1;
 			for (int i = 1; i < segment.Path.Count - 1; ++i)
 			{
-				if (segment.Path[i] == cell) 
+				if (segment.Path[i] == cell)
 				{
 					index = i;
 					break;
 				}
 			}
 			if (index < 0) continue;
-			
+
 			var first = segment.Path.Take(index + 1).ToList();
 			var second = segment.Path.Skip(index).ToList();
 
 			//save speed limit before splitting
 			float originalSpeedLimit = segment.SpeedLimit;
-			
+
 			RemoveSegment(segment);
 
 			AddSegment(first, originalSpeedLimit);
 			AddSegment(second, originalSpeedLimit);
-			return;
+			return true;
 		}
+		return false;
 	}
-	
+
 	public void Clear()
 	{
 		var laneIDs = _segments
 			.SelectMany(s => s.LanesAtoB.Concat(s.LanesBtoA))
 			.Select(l => l.Id)
 			.ToList();
-			
+
 		_laneGraph.RemoveLanes(laneIDs);
 		_segments.Clear();
 		_junctions.Clear();
@@ -262,7 +263,7 @@ public class RoadNetwork
 
 		foreach (Lane lane in segment.LanesAtoB.Concat(segment.LanesBtoA))
 		{
-			junction.Lanes.Remove(lane); 
+			junction.Lanes.Remove(lane);
 		}
 
 		if (junction.Lanes.Count == 0)
@@ -270,7 +271,7 @@ public class RoadNetwork
 			_junctions.Remove(cell);
 		}
 	}
-	
+
 	private void ConnectThroughLanes(RoadJunction junction)
 	{
 		var incoming = new List<Lane>();

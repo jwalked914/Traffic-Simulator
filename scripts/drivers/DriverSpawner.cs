@@ -41,54 +41,54 @@ public partial class DriverSpawner : Node2D
 
 
 	public double TravelTimeScore =>
-    	CompletedTripCount > 0 && TotalTravelTimeSeconds > 0
-        	? MaxCategoryScore * Math.Clamp(
-            	TotalIdealTravelTimeSeconds / TotalTravelTimeSeconds,
-            	0.0,
-            	1.0)
-        	: 0;
+		CompletedTripCount > 0 && TotalTravelTimeSeconds > 0
+			? MaxCategoryScore * Math.Clamp(
+				TotalIdealTravelTimeSeconds / TotalTravelTimeSeconds,
+				0.0,
+				1.0)
+			: 0;
 
 	//traffic congestion score
 	public double CongestionScore =>
-    	CompletedTripCount > 0
-        	? MaxCategoryScore * Math.Clamp(
-            	1.0 - (AverageCongestionPercent / 100.0),
-            	0.0,
-            	1.0)
-        	: 0;
+		CompletedTripCount > 0
+			? MaxCategoryScore * Math.Clamp(
+				1.0 - (AverageCongestionPercent / 100.0),
+				0.0,
+				1.0)
+			: 0;
 
 	//collision score
 	public double OverlapScore =>
-    	CompletedTripCount > 0
-        	? (MaxCategoryScore / 2.0) *
-            	Math.Clamp(
-                	1.0 - (TotalOverlapEvents / (CompletedTripCount * 2.0)),
-                	0.0,
-                	1.0)
-          	+
-          	(MaxCategoryScore / 2.0) *
-            	Math.Clamp(
-                	1.0 - (TotalOverlapTimeSeconds /
-                    	Math.Max(TotalTravelTimeSeconds, 0.001)),
-                	0.0,
-                	1.0)
-        	: 0;
+		CompletedTripCount > 0
+			? (MaxCategoryScore / 2.0) *
+				Math.Clamp(
+					1.0 - (TotalOverlapEvents / (CompletedTripCount * 2.0)),
+					0.0,
+					1.0)
+		  	+
+		  	(MaxCategoryScore / 2.0) *
+				Math.Clamp(
+					1.0 - (TotalOverlapTimeSeconds /
+						Math.Max(TotalTravelTimeSeconds, 0.001)),
+					0.0,
+					1.0)
+			: 0;
 
 	//completed trips score
 	public double CompletionScore =>
-    	MaxCategoryScore * Math.Clamp(
-        	CompletionRatePercent / 100.0,
-        	0.0,
-        	1.0);
+		MaxCategoryScore * Math.Clamp(
+			CompletionRatePercent / 100.0,
+			0.0,
+			1.0);
 
 	//traffic score
 	public double TotalScore =>
-    	Math.Round(
-        	TravelTimeScore +
-        	CongestionScore +
-        	OverlapScore +
-        	CompletionScore,
-        	1);
+		Math.Round(
+			TravelTimeScore +
+			CongestionScore +
+			OverlapScore +
+			CompletionScore,
+			1);
 
 	public int UnfinishedTripCount => Math.Max(0, SpawnedCount - CompletedTripCount);
 	public event Action StateChanged;
