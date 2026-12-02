@@ -661,7 +661,7 @@ public partial class DriverSpawner : Node2D
 
 		foreach ((Vector2I cell, SignalSettings signal) in _roads.GetActiveSignals())
 		{
-			JunctionController junction = JunctionController.Create(cell, _roads.CellToGlobalCenter(cell), stopDistance, signal);
+			JunctionController junction = JunctionController.Create(cell, _roads.CellToGlobalCenter(cell), stopDistance, signal, _drivers);
 			if (junction != null) _junctionControllers[cell] = junction;
 		}
 	}
