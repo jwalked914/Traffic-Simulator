@@ -278,6 +278,7 @@ public partial class InspectorPanel : Control
             _subtitleLabel.Text = "New junctions get the signal below";
 
             // the dropdown shows the placement signal until an intersection is picked
+            SetTwoWayLabel("Two-way stop");
             _updatingControls = true;
             _signalOption.Select(_signalOption.GetItemIndex((int)PlacementSignal));
             _updatingControls = false;
@@ -293,9 +294,16 @@ public partial class InspectorPanel : Control
         RefreshDetails();
     }
 
+	// same signal either way; only the name changes to match how many signs there are
+	private void SetTwoWayLabel(string label) =>
+		_signalOption.SetItemText(_signalOption.GetItemIndex((int)SignalType.TwoWayStop), label);
+
 	// shows the signal settings of the intersection picked with the junction tool
-	public void ShowJunction(Vector2I cell, SignalSettings signal, int roadCount)
+	// stopSigns: how many approaches stop, so a two-way stop with a single sign reads "One-way stop"
+	public void ShowJunction(Vector2I cell, SignalSettings signal, int roadCount, int stopSigns)
 	{
+		SetTwoWayLabel(signal.Type == SignalType.TwoWayStop && stopSigns == 1 ? "One-way stop" : "Two-way stop");
+
 		_selectedStructure = null;
 		ShowFieldsForTool(ToolType.Junction);
 		_typeIcon.Texture = TemplateIcon(roadCount >= 4 ? JunctionTemplateType.FourWay : JunctionTemplateType.T);
@@ -308,7 +316,9 @@ public partial class InspectorPanel : Control
 
 		_titleLabel.Text = "Selected: Intersection";
 		_typeLabel.Text = $"Grid ({cell.X}, {cell.Y})";
-		_subtitleLabel.Text = "Pick a signal | Esc to deselect";
+		_subtitleLabel.Text = signal.Type == SignalType.TwoWayStop
+			? "R swaps the main road | Esc to deselect"
+			: "Pick a signal | Esc to deselect";
 	}
 
 	// loads a selected building's settings into the inspector

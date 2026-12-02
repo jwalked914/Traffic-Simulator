@@ -144,13 +144,44 @@ public partial class RoadGraph : Node2D
 		if (_roadNetwork == null || !_roadNetwork.SetSignal(cell, signal)) return false;
 
 		QueueRedraw();
+		SignalChanged?.Invoke(cell);
 		return true;
+	}
+
+	// fires when an intersection's signal changes (dropdown, R swap, template placement)
+	public event Action<Vector2I> SignalChanged;
+
+	// how many approaches have a stop sign: every road for all-way stops, side roads for two-way stops
+	public int CountStopSigns(Vector2I cell)
+	{
+		SignalSettings signal = GetSignal(cell);
+		List<Godot.Vector2> approaches = _roadNetwork == null ? new() : GetApproachDirections(cell);
+
+		return signal.Type switch
+		{
+			SignalType.AllWayStop => approaches.Count,
+			SignalType.TwoWayStop => approaches.Count(a => (a.Y != 0) != signal.MajorIsVertical),
+			_ => 0
+		};
 	}
 
 	//update speed limit for new roads
 	public void SetSpeedLimit(int speedLimit)
 	{
 		_currentSpeedLimit = speedLimit;
+	}
+
+	// a new signal for a cell, with the main road picked for two-way stops:
+	// the road that goes straight through (both ends present) is the main road
+	public SignalSettings MakeSignal(Vector2I cell, SignalType type)
+	{
+		List<Godot.Vector2> approaches = _roadNetwork == null ? new() : GetApproachDirections(cell);
+		bool hasNorth = approaches.Contains(Godot.Vector2.Up), hasSouth = approaches.Contains(Godot.Vector2.Down);
+		bool hasEast = approaches.Contains(Godot.Vector2.Right), hasWest = approaches.Contains(Godot.Vector2.Left);
+
+		bool verticalThrough = hasNorth && hasSouth;
+		bool horizontalThrough = hasEast && hasWest;
+		return new SignalSettings(type, MajorIsVertical: verticalThrough && !horizontalThrough);
 	}
 
 	// picks which signal new templates get
@@ -338,6 +369,19 @@ public partial class RoadGraph : Node2D
 			return;
 		}
 
+		// a selected two-way stop: R swaps which road is the main road
+		if (_selectedJunction is Vector2I selected && @event is InputEventKey swapKey &&
+			swapKey.Pressed && !swapKey.Echo && !swapKey.CtrlPressed && !swapKey.AltPressed && !swapKey.MetaPressed &&
+			(swapKey.PhysicalKeycode == Key.R || swapKey.Keycode == Key.R) &&
+			GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit &&
+			GetSignal(selected).Type == SignalType.TwoWayStop)
+		{
+			SignalSettings signal = GetSignal(selected);
+			SetSignal(selected, signal with { MajorIsVertical = !signal.MajorIsVertical });
+			GetViewport().SetInputAsHandled();
+			return;
+		}
+
 		// junction tool: R rotates the template (same key as buildings)
 		if (_ui.CurrentTool == ToolType.Junction && @event is InputEventKey key &&
 			key.Pressed && !key.Echo && !key.CtrlPressed && !key.AltPressed && !key.MetaPressed &&
@@ -375,7 +419,7 @@ public partial class RoadGraph : Node2D
 					else if (_placementSignal != SignalType.None)
 					{
 						// the template's center is the new intersection
-						SetSignal(cell, new SignalSettings(_placementSignal));
+						SetSignal(cell, MakeSignal(cell, _placementSignal));
 					}
 				}
 			}
@@ -832,7 +876,12 @@ public partial class RoadGraph : Node2D
 					case SignalType.AllWayStop:
 						DrawStopMarking(cell, approach, roadWidth);
 						break;
-					// two-way stops and lights get their own markings when they're built
+					case SignalType.TwoWayStop:
+						// only the side roads stop; the main road has no marking
+						bool approachIsVertical = approach.Y != 0;
+						if (approachIsVertical != signal.MajorIsVertical) DrawStopMarking(cell, approach, roadWidth);
+						break;
+					// traffic lights get their own markings when they're built
 				}
 			}
 		}

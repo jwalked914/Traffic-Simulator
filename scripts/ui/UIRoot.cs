@@ -85,6 +85,7 @@ public partial class UIRoot : CanvasLayer
 
 		//junction tool: picking an intersection shows its signal, the dropdown edits it
 		_roads.JunctionSelectionChanged += OnJunctionSelected;
+		_roads.SignalChanged += OnSignalChanged;
 		_inspector.SignalTypeChanged += OnSignalTypeChanged;
 
 		//junction tool: the signal new templates get
@@ -283,6 +284,7 @@ public partial class UIRoot : CanvasLayer
 		_inspector.RoadSettingsChanged -= OnRoadSettingsChanged;
 		_inspector.JunctionTemplateChanged -= _roads.SetJunctionTemplate;
 		_roads.JunctionSelectionChanged -= OnJunctionSelected;
+		_roads.SignalChanged -= OnSignalChanged;
 		_inspector.SignalTypeChanged -= OnSignalTypeChanged;
 		_inspector.PlacementSignalChanged -= _roads.SetPlacementSignal;
 		_structures.SelectionChanged -= OnStructureSelected;
@@ -311,9 +313,19 @@ public partial class UIRoot : CanvasLayer
 		if (cell is Vector2I picked)
 		{
 			_structures.Select(null); // one thing selected at a time
-			_inspector.ShowJunction(picked, _roads.GetSignal(picked), _roads.GetConnectionCount(picked));
+			ShowSelectedJunction(picked);
 		}
 		else _inspector.ShowForTool(CurrentTool);
+	}
+
+	// loads an intersection's signal, shape and sign count into the inspector
+	private void ShowSelectedJunction(Vector2I cell) =>
+		_inspector.ShowJunction(cell, _roads.GetSignal(cell), _roads.GetConnectionCount(cell), _roads.CountStopSigns(cell));
+
+	// keeps the inspector in step when the selected intersection's signal changes (dropdown or R swap)
+	private void OnSignalChanged(Vector2I cell)
+	{
+		if (_roads.SelectedJunction == cell) ShowSelectedJunction(cell);
 	}
 
 	// changes the signal type and keeps the rest of its settings
@@ -321,8 +333,11 @@ public partial class UIRoot : CanvasLayer
 	{
 		if (_roads.SelectedJunction is not Vector2I cell) return;
 
+		// a new type gets fresh settings (picks the main road for two-way stops)
 		SignalSettings current = _roads.GetSignal(cell);
-		if (!_roads.SetSignal(cell, current with { Type = type }))
+		SignalSettings signal = current.Type == type ? current : _roads.MakeSignal(cell, type);
+		// the inspector refreshes through OnSignalChanged
+		if (!_roads.SetSignal(cell, signal))
 			GD.Print($"Can't set a signal at {cell}: not an intersection");
 	}
 
