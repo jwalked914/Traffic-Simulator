@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using System;
 using System.Linq;
 
 // Owns the road topology and keeps it in sync with LaneGraph
@@ -13,6 +14,7 @@ public class RoadNetwork
 
 	public IReadOnlyList<RoadSegment> Segments => _segments.AsReadOnly();
 	public IReadOnlyDictionary<Vector2I, RoadJunction> Junctions => _junctions;
+	public Func<Vector2I, bool> HasExternalAttachmentAt { get; set; }
 
 	// signals are keyed by cell, not stored on RoadJunction,
 	// so they survive junctions being rebuilt when roads change
@@ -48,7 +50,7 @@ public class RoadNetwork
 			return AddSegment(new List<Vector2I> { a, b }, speedLimit);
 		}
 
-	public RoadSegment AddSegment(IReadOnlyList<Vector2I> path, float speedLimit = 35.0f)
+	public RoadSegment AddSegment(IReadOnlyList<Vector2I> path, float speedLimit = 35.0f, bool allowMerge = true)
 	{
 		var segment = new RoadSegment(path, speedLimit);
 		CreateLanesForSegment(segment);
@@ -62,6 +64,12 @@ public class RoadNetwork
 		_segments.Add(segment);
 		ConnectThroughLanes(junctionA);
 		ConnectThroughLanes(junctionB);
+
+		if (allowMerge)
+		{
+			if (TryMergeAt(segment.A, out RoadSegment mergedA)) return mergedA;
+			if (TryMergeAt(segment.B, out RoadSegment mergedB)) return mergedB;
+		}
 
 		return segment;
 	}
@@ -103,11 +111,84 @@ public class RoadNetwork
 				connectionsPerCell[path[i + 1]] > 2;
 			if (endPiece)
 			{
-				if (current.Count > 1) created.Add(AddSegment(current, speedLimit));
+				if (current.Count > 1) created.Add(AddSegment(current, speedLimit, allowMerge: false));
 				current = new List<Vector2I> { path[i + 1] };
 			}
 		}
-		return created;
+
+		var candidateCells = created
+			.SelectMany(s => new[] { s.A, s.B })
+			.Distinct()
+			.ToList();
+
+		foreach (Vector2I cell in candidateCells)
+		{
+			TryMergeAt(cell, out _);
+		}
+		return created.Where(s => _segments.Contains(s)).Distinct().ToList();
+	}
+
+	// merge compatible road segments to eliminate false junctions
+	public bool TryMergeAt(Vector2I cell, out RoadSegment mergedSegment, bool requireStraight = false)
+	{
+		mergedSegment = null;
+		// check if structure attached
+		if (HasExternalAttachmentAt != null && HasExternalAttachmentAt(cell)) return false;
+
+		var incident = _segments.Where(s => s.A == cell || s.B == cell).ToList();
+		GD.Print($"TryMergeAt({cell}) incident={incident.Count}");
+		if (incident.Count != 2) return false;
+
+		RoadSegment seg1 = incident[0];
+		RoadSegment seg2 = incident[1];
+
+		// don't merge closed loops or unequal speed limits
+		// closed loops could cause issues with lane graph
+		if (seg1 == seg2 || !Godot.Mathf.IsEqualApprox(seg1.SpeedLimit, seg2.SpeedLimit)) return false;
+
+		List<Vector2I> path1 = seg1.B == cell
+			? seg1.Path.ToList()
+			: Enumerable.Reverse(seg1.Path).ToList();
+		List<Vector2I> path2 = seg2.A == cell
+			? seg2.Path.ToList()
+			: Enumerable.Reverse(seg2.Path).ToList();
+
+		if (path1[0] == path2[^1]) return false;
+
+		if (requireStraight)
+		{
+			Vector2I dirIn = path1[^1] - path1[^2];
+			Vector2I dirOut = path2[1] - path2[0];
+			if (dirIn != dirOut) return false;
+		}
+
+		// build merged path
+		var mergedPath = new List<Vector2I>(path1.Count + path2.Count - 1);
+		mergedPath.AddRange(path1);
+		mergedPath.AddRange(path2.Skip(1));
+
+		if (mergedPath.Distinct().Count() != mergedPath.Count) return false;
+
+		float speedLimit = seg1.SpeedLimit;
+
+		RemoveSegment(seg1);
+		RemoveSegment(seg2);
+
+		_junctions.Remove(cell);
+
+		mergedSegment = AddSegment(mergedPath, speedLimit);
+		return true;
+	}
+
+	public bool MergeAllRedundantJunctions(bool requireStraight = false)
+	{
+		bool mergedAny = false;
+		foreach (Vector2I cell in _junctions.Keys.ToList())
+		{
+			if (TryMergeAt(cell, out _, requireStraight))
+				mergedAny = true;
+		}
+		return mergedAny;
 	}
 
 	private bool EdgeExists(Vector2I a, Vector2I b)
@@ -209,8 +290,8 @@ public class RoadNetwork
 
 			RemoveSegment(segment);
 
-			AddSegment(first, originalSpeedLimit);
-			AddSegment(second, originalSpeedLimit);
+			AddSegment(first, originalSpeedLimit, allowMerge: false);
+			AddSegment(second, originalSpeedLimit, allowMerge: false);
 			return true;
 		}
 		return false;

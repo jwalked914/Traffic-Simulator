@@ -275,6 +275,8 @@ public partial class RoadGraph : Node2D
 		_roadNetwork = new RoadNetwork(_laneGraph);
 		_ui = GetNode<UIRoot>("../../UI");
 		_structures = GetNode<StructureGraph>("../StructureGraph");
+		_roadNetwork.HasExternalAttachmentAt = cell =>
+			_structures.Structures.Any(s => s.AccessCell == cell);
 		_structures.StructuresChanged += ClearSelection;
 		_ui.ToolChanged += OnToolChanged;
 
@@ -609,7 +611,7 @@ public partial class RoadGraph : Node2D
 		NotifyRoadsChanged();
 		QueueRedraw();
 
-    	return true;
+		return true;
 	}
 
 	// places a premade junction from its road paths, all or nothing
@@ -669,25 +671,25 @@ public partial class RoadGraph : Node2D
 		QueueRedraw();
 	}
 
-    private void NotifyRoadsChanged()
-    {
-        ClearSelection();
-        if (_batchDepth > 0) _changedWhileBatching = true;
-        else RoadsChanged?.Invoke();
-    }
+	private void NotifyRoadsChanged()
+	{
+		ClearSelection();
+		if (_batchDepth > 0) _changedWhileBatching = true;
+		else RoadsChanged?.Invoke();
+	}
 
-    public bool SplitRoadAt(Vector2I cell)
-    {
-        if (_roadNetwork == null || _ui.IsSimulating)
-            return false;
+	public bool SplitRoadAt(Vector2I cell)
+	{
+		if (_roadNetwork == null || _ui.IsSimulating)
+			return false;
 
-        if (!_roadNetwork.SplitSegmentsAt(cell))
-            return false;
+		if (!_roadNetwork.SplitSegmentsAt(cell))
+			return false;
 
-        NotifyRoadsChanged();
-        QueueRedraw();
-        return true;
-    }
+		NotifyRoadsChanged();
+		QueueRedraw();
+		return true;
+	}
 
    	// starts a deletion box at the cell under the cursor
 	private void BeginRectDrag()
@@ -1082,7 +1084,11 @@ public partial class RoadGraph : Node2D
 			changed = true;
 		}
 
-		if (changed) NotifyRoadsChanged();
+		if (changed)
+		{
+			_roadNetwork.MergeAllRedundantJunctions();
+			NotifyRoadsChanged();
+		}
 	}
 
 	// removes segments within the box
