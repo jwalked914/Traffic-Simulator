@@ -2,58 +2,45 @@ using Godot;
 
 public partial class DriverPersonalitiesDialog : ConfirmationDialog
 {
-	private LineEdit _passive;
-	private LineEdit _normal;
-	private LineEdit _aggressive;
-	private Label _error;
+	private SpinBox _passive;
+	private SpinBox _aggressive;
+	private Label _normal;
 
 	public override void _Ready()
 	{
-		_passive = GetNode<LineEdit>("Fields/Percentages/Passive");
-		_normal = GetNode<LineEdit>("Fields/Percentages/Normal");
-		_aggressive = GetNode<LineEdit>("Fields/Percentages/Aggressive");
-		_error = GetNode<Label>("Fields/Error");
+		_passive = GetNode<SpinBox>("Fields/Percentages/Passive");
+		_aggressive = GetNode<SpinBox>("Fields/Percentages/Aggressive");
+		_normal = GetNode<Label>("Fields/Percentages/Normal");
+
+		_passive.ValueChanged += _ => UpdateLimits();
+		_aggressive.ValueChanged += _ => UpdateLimits();
 		Confirmed += Save;
 	}
 
 	public void Open()
 	{
-		_passive.Text = DesignSettings.PassiveDriverPercent.ToString();
-		_normal.Text = DesignSettings.NormalDriverPercent.ToString();
-		_aggressive.Text = DesignSettings.AggressiveDriverPercent.ToString();
-		_error.Hide();
+		// reset limits first so the saved values aren't clamped by old ones
+		_passive.MaxValue = 100;
+		_aggressive.MaxValue = 100;
+		_passive.SetValueNoSignal(DesignSettings.PassiveDriverPercent);
+		_aggressive.SetValueNoSignal(DesignSettings.AggressiveDriverPercent);
+		UpdateLimits();
 		PopupCentered();
 	}
 
-	private void Save()
+	// caps each box so passive + aggressive never passes 100, and shows the remainder as normal
+	private void UpdateLimits()
 	{
-		if (!TryReadPercent(_passive, out int passive) ||
-			!TryReadPercent(_normal, out int normal) ||
-			!TryReadPercent(_aggressive, out int aggressive))
-		{
-			_error.Text = "Enter whole percentages from 0 to 100.";
-			_error.Show();
-			return;
-		}
-
-		if (passive + normal + aggressive > 100)
-		{
-			_error.Text = "The total is over 100%.\nReduce one or more percentages.";
-			_error.Show();
-			return;
-		}
-
-		// any percentage left over gets allocated to normal drivers to ensure that all percents always add up to 100%
-		DesignSettings.PassiveDriverPercent = passive;
-		DesignSettings.AggressiveDriverPercent = aggressive;
-		_normal.Text = DesignSettings.NormalDriverPercent.ToString();
-		Hide();
+		_passive.MaxValue = 100 - _aggressive.Value;
+		_aggressive.MaxValue = 100 - _passive.Value;
+		_normal.Text = $"{100 - _passive.Value - _aggressive.Value}%";
 	}
 
-	private static bool TryReadPercent(LineEdit field, out int percent)
+	// anything not passive or aggressive is normal, so the total is always 100%
+	private void Save()
 	{
-		percent = 0;
-		return string.IsNullOrWhiteSpace(field.Text) ||
-			(int.TryParse(field.Text, out percent) && percent >= 0 && percent <= 100);
+		DesignSettings.PassiveDriverPercent = (int)_passive.Value;
+		DesignSettings.AggressiveDriverPercent = (int)_aggressive.Value;
+		Hide();
 	}
 }

@@ -23,6 +23,7 @@ public partial class UIRoot : CanvasLayer
 	private PasteController _paste;
 	private SettingsPopup settingsWindow;
 	private DriverPersonalitiesDialog _driverPersonalities;
+	private Button _driversButton;
 
 	private AcceptDialog _resultsDialog;
 	private bool _simulationWasRunning;
@@ -62,6 +63,9 @@ public partial class UIRoot : CanvasLayer
 		_simulationPanel = GetNode<SimManagerPanel>("SimManagerPanel");
 		_paste = GetNode<PasteController>("../World/PasteController");
 		_driverPersonalities = GetNode<DriverPersonalitiesDialog>("DriverPersonalitiesDialog");
+		_driversButton = GetNode<Button>("DriversButton");
+		_driversButton.Pressed += () => OnSimMenuItemPressed(8); // same as ≡ > Driver Personalities
+		_driverPersonalities.VisibilityChanged += RefreshDriversButton; // update the tooltip after the dialog closes
 		settingsWindow = new SettingsPopup();
 		AddChild(settingsWindow);
 
@@ -389,6 +393,7 @@ private void UpdateScoreChip()
 		if (!IsSimulating && _clock.Running) _clock.Toggle();
 		_drivers.ProcessMode = _clock.Running ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
 		_toolBox.SetDisabled(IsSimulating);
+		RefreshDriversButton();
 		_toolBox.Visible = !IsSimulating;
 		_grid.SetEditingEnabled(!IsSimulating);
 		if (IsSimulating)
@@ -405,6 +410,17 @@ private void UpdateScoreChip()
 		{
 			ShowSimulationResults();
 		}
+	}
+
+	// greys out the drivers button during a run and shows the current mix in its tooltip
+	private void RefreshDriversButton()
+	{
+		_driversButton.Disabled = IsSimulating;
+		_driversButton.TooltipText = IsSimulating
+			? "Stop the simulation to change drivers."
+			: $"Driver mix\nPassive {DesignSettings.PassiveDriverPercent}%  " +
+			  $"Normal {DesignSettings.NormalDriverPercent}%  " +
+			  $"Aggressive {DesignSettings.AggressiveDriverPercent}%";
 	}
 
 	private void OnSimMenuItemPressed(long id)
