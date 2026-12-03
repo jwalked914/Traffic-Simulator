@@ -8,6 +8,7 @@ public class ScenarioData
 	public float CellSize {get; set;}
 	public float RoadWidth {get; set;}
 	public List<RoadData> Roads {get; set;} = new();
+	public List<JunctionData> Junctions { get; set; } = new();
 	public List <StructureData> Structures {get; set;} = new();
 }
 
@@ -19,10 +20,16 @@ public class RoadData
 	public float SpeedLimit { get; set; } = 35.0f;
 }
 
+public class JunctionData
+{
+	public Vector2I Cell { get; set; }
+	public SignalSettings Signal { get; set; }
+}
+
 public class StructureData
 {
-	public Vector2I Anchor {get; set;}
-	public StructureType Type {get; set;}
+	public Vector2I Anchor { get; set; }
+	public StructureType Type { get; set; }
 	public Dictionary<string, JsonElement> Props { get; set; } = new();
 }
 

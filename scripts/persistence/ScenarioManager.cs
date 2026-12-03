@@ -64,6 +64,15 @@ public partial class ScenarioManager : Node
 				SpeedLimit = road.SpeedLimit
 			});
 		}
+		foreach (var (cell, signal) in _roads.GetActiveSignals()
+			.OrderBy(entry => entry.Cell, Comparer<Vector2I>.Create(CanonicalOrder.CompareCells)))
+		{
+			data.Junctions.Add(new JunctionData
+			{
+				Cell = cell,
+				Signal = signal
+			});
+		}
 		foreach (Structure s in _structures.Structures
 			.OrderBy(s => s.AnchorCell, Comparer<Vector2I>.Create(CanonicalOrder.CompareCells)))
 		{
@@ -105,6 +114,16 @@ public partial class ScenarioManager : Node
 				run = new List<Vector2I>();
 			}
 			Flush(run, segment.SpeedLimit);
+		}
+
+		foreach (var (cell, signal) in _roads.GetActiveSignals())
+		{
+			if (!selected.Contains(cell)) continue;
+			data.Junctions.Add(new JunctionData
+			{
+				Cell = cell - origin,
+				Signal = signal
+			});
 		}
 
 		foreach (Structure s in _roads.SelectedStructures)
@@ -300,6 +319,19 @@ public partial class ScenarioManager : Node
 			_roads.EndBatch();
 			_structures.EndBatch();
 		}
+
+		foreach (JunctionData j in data.Junctions)
+		{
+			Vector2I cell = j.Cell + offset;
+			if (j.Signal.Type == SignalType.None) continue;
+
+			if (!_roads.SetSignal(cell, j.Signal))
+			{
+				result.Errors.Add($"Junction at {cell}: signal {j.Signal.Type} could not be applied (not an intersection).");
+			}
+		}
+
+		_roads.QueueRedraw();
 		_structures.Select(null);
 		return result;
 	}
