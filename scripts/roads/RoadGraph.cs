@@ -42,6 +42,7 @@ public partial class RoadGraph : Node2D
 	private RoadNetwork _roadNetwork;
 	private UIRoot _ui;
 	private StructureGraph _structures;
+	private DriverSpawner _drivers;
 
 	//speed limit for new roads (default in inspector)
 	private float _currentSpeedLimit = 35.0f;
@@ -155,12 +156,12 @@ public partial class RoadGraph : Node2D
 	public int CountStopSigns(Vector2I cell)
 	{
 		SignalSettings signal = GetSignal(cell);
-		List<Godot.Vector2> approaches = _roadNetwork == null ? new() : GetApproachDirections(cell);
+		var approaches = GetSignalApproaches(cell).ToList();
 
 		return signal.Type switch
 		{
 			SignalType.AllWayStop => approaches.Count,
-			SignalType.TwoWayStop => approaches.Count(a => (a.Y != 0) != signal.MajorIsVertical),
+			SignalType.TwoWayStop => approaches.Count(a => (a.Direction.Y != 0) != signal.MajorIsVertical),
 			_ => 0
 		};
 	}
@@ -175,9 +176,9 @@ public partial class RoadGraph : Node2D
 	// the road that goes straight through (both ends present) is the main road
 	public SignalSettings MakeSignal(Vector2I cell, SignalType type)
 	{
-		List<Godot.Vector2> approaches = _roadNetwork == null ? new() : GetApproachDirections(cell);
-		bool hasNorth = approaches.Contains(Godot.Vector2.Up), hasSouth = approaches.Contains(Godot.Vector2.Down);
-		bool hasEast = approaches.Contains(Godot.Vector2.Right), hasWest = approaches.Contains(Godot.Vector2.Left);
+		var approaches = GetSignalApproaches(cell).Select(a => a.Direction).ToList();
+		bool hasNorth = approaches.Contains(Vector2.Up), hasSouth = approaches.Contains(Vector2.Down);
+		bool hasEast = approaches.Contains(Vector2.Right), hasWest = approaches.Contains(Vector2.Left);
 
 		bool verticalThrough = hasNorth && hasSouth;
 		bool horizontalThrough = hasEast && hasWest;
@@ -200,41 +201,41 @@ public partial class RoadGraph : Node2D
 	public event Action<Vector2I, Vector2I> DeleteCellsRequested;
 
 	// converts a cell coordinate to its top-left position in the grid
-	public Godot.Vector2 CellToLocal(Vector2I cell)
+	public Vector2 CellToLocal(Vector2I cell)
 	{
 		return GridMath.CellToLocal(cell, CellSize);
 	}
 
 	// converts a cell coordinate to its center position in the grid
 	// will be used for placing objects at a cell's center
-	public Godot.Vector2 CellToLocalCenter(Vector2I cell)
+	public Vector2 CellToLocalCenter(Vector2I cell)
 	{
 		return GridMath.CellToLocalCenter(cell, CellSize);
 	}
 
 	// finds the grid cell containing a position in local space
-	public Vector2I LocalToCell(Godot.Vector2 localPosition)
+	public Vector2I LocalToCell(Vector2 localPosition)
 	{
 		return GridMath.LocalToCell(localPosition, CellSize);
 	}
 
 	// converts a cell coordinate to a world position
 	// will be used for placing objects at a cell's position in the world
-	public Godot.Vector2 CellToGlobal(Vector2I cell)
+	public Vector2 CellToGlobal(Vector2I cell)
 	{
 		return ToGlobal(CellToLocal(cell));
 	}
 
 	// converts a cell coordinate to the world position of its center
 	// will be used for placing objects at a cell's center in the world
-	public Godot.Vector2 CellToGlobalCenter(Vector2I cell)
+	public Vector2 CellToGlobalCenter(Vector2I cell)
 	{
 		return ToGlobal(CellToLocalCenter(cell));
 	}
 
 	// finds the grid cell containing a world position
 	// this is useful for mouse input
-	public Vector2I GlobalToCell(Godot.Vector2 globalPosition)
+	public Vector2I GlobalToCell(Vector2 globalPosition)
 	{
 		return LocalToCell(ToLocal(globalPosition));
 	}
@@ -275,6 +276,7 @@ public partial class RoadGraph : Node2D
 		_roadNetwork = new RoadNetwork(_laneGraph);
 		_ui = GetNode<UIRoot>("../../UI");
 		_structures = GetNode<StructureGraph>("../StructureGraph");
+		_drivers = GetNodeOrNull<DriverSpawner>("../DriverSpawner");
 		_roadNetwork.HasExternalAttachmentAt = cell =>
 			_structures.Structures.Any(s => s.AccessCell == cell);
 		_structures.StructuresChanged += ClearSelection;
@@ -885,7 +887,7 @@ public partial class RoadGraph : Node2D
 	{
 		foreach ((Vector2I cell, SignalSettings signal) in GetActiveSignals())
 		{
-			foreach (Godot.Vector2 approach in GetApproachDirections(cell))
+			foreach ((Vector2 approach, int lanes) in GetSignalApproaches(cell))
 			{
 				switch (signal.Type)
 				{
@@ -897,46 +899,64 @@ public partial class RoadGraph : Node2D
 						bool approachIsVertical = approach.Y != 0;
 						if (approachIsVertical != signal.MajorIsVertical) DrawStopMarking(cell, approach, roadWidth);
 						break;
-					// traffic lights get their own markings when they're built
+					case SignalType.TrafficLight:
+						bool green = _drivers?.GetTrafficLight(cell)?.IsGreen(approach) == true;
+						DrawTrafficLights(cell, approach, roadWidth, lanes, green);
+						break;
 				}
 			}
 		}
 	}
 
 	// directions from an intersection's center toward each road that meets it
-	private List<Godot.Vector2> GetApproachDirections(Vector2I cell)
+	internal IEnumerable<(Vector2 Direction, int Lanes)> GetSignalApproaches(Vector2I cell)
 	{
-		var directions = new List<Godot.Vector2>();
+		if (_roadNetwork == null) yield break;
 		foreach (RoadSegment segment in _roadNetwork.Segments)
 		{
 			if (segment.Path.Count < 2) continue;
-			if (segment.A == cell) directions.Add((Godot.Vector2)(segment.Path[1] - segment.Path[0]));
-			if (segment.B == cell) directions.Add((Godot.Vector2)(segment.Path[^2] - segment.Path[^1]));
+			if (segment.A == cell) yield return (segment.Path[1] - segment.Path[0], segment.LanesBtoA.Count);
+			if (segment.B == cell) yield return (segment.Path[^2] - segment.Path[^1], segment.LanesAtoB.Count);
 		}
-		return directions;
+	}
+
+	private void DrawTrafficLights(Vector2I cell, Vector2 approach, float roadWidth, int lanes, bool green)
+	{
+		if (lanes == 0) return;
+		Vector2 line = CellToLocalCenter(cell) + approach * (roadWidth * 0.5f + 2.0f);
+		Vector2 incomingSide = new Vector2(approach.Y, -approach.X);
+		float laneWidth = roadWidth * 0.5f / lanes;
+		float radius = Mathf.Min(4.0f, laneWidth * 0.4f);
+		Color lampColor = green ? new Color(0.19f, 0.95f, 0.40f) : StopSignColor;
+		for (int lane = 0; lane < lanes; lane++)
+		{
+			Vector2 lamp = line + incomingSide * ((lane + 0.5f) * laneWidth);
+			DrawCircle(lamp, radius, new Color(0.12f, 0.15f, 0.20f), antialiased: true);
+			DrawCircle(lamp, radius * 0.7f, lampColor, antialiased: true);
+		}
 	}
 
 	// white stop line across the incoming lane and a small red octagon at the road's edge
 	// cars drive on the right, so the incoming lane is on the right side of a car heading in
-	private void DrawStopMarking(Vector2I cell, Godot.Vector2 approach, float roadWidth)
+	private void DrawStopMarking(Vector2I cell, Vector2 approach, float roadWidth)
 	{
-		Godot.Vector2 center = CellToLocalCenter(cell);
-		Godot.Vector2 incomingSide = new Godot.Vector2(approach.Y, -approach.X);
-		Godot.Vector2 lineStart = center + approach * (roadWidth * 0.5f + 2.0f);
+		Vector2 center = CellToLocalCenter(cell);
+		Vector2 incomingSide = new Vector2(approach.Y, -approach.X);
+		Vector2 lineStart = center + approach * (roadWidth * 0.5f + 2.0f);
 
 		// a bit thicker than the dashed center line, scaled with the road
 		DrawLine(lineStart, lineStart + incomingSide * (roadWidth * 0.5f), StopLineColor,
 			Mathf.Max(1.5f, roadWidth * 0.06f), true);
 
-		Godot.Vector2 signCenter = lineStart + incomingSide * (roadWidth * 0.5f + StopSignRadius + 2.0f);
-		var octagon = new Godot.Vector2[8];
+		Vector2 signCenter = lineStart + incomingSide * (roadWidth * 0.5f + StopSignRadius + 2.0f);
+		var octagon = new Vector2[8];
 		for (int i = 0; i < 8; i++)
 		{
 			float angle = Mathf.Pi / 8.0f + i * Mathf.Pi / 4.0f; // flat top like a real stop sign
-			octagon[i] = signCenter + new Godot.Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * StopSignRadius;
+			octagon[i] = signCenter + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * StopSignRadius;
 		}
 		DrawColoredPolygon(octagon, StopSignColor);
-		DrawPolyline(new List<Godot.Vector2>(octagon) { octagon[0] }.ToArray(), Colors.White, 1.0f, true);
+		DrawPolyline(new List<Vector2>(octagon) { octagon[0] }.ToArray(), Colors.White, 1.0f, true);
 	}
 
 	private void DrawCommittedRoads(float roadWidth)
@@ -982,9 +1002,9 @@ public partial class RoadGraph : Node2D
 		for (int i = 1; i < cells.Count; i++)
 		{
 			Vector2I step = cells[i] - cells[i - 1];
-			Godot.Vector2 direction = ((Godot.Vector2)step).Normalized();
-			Godot.Vector2 from = CellToLocalCenter(cells[i - 1]);
-			Godot.Vector2 to = CellToLocalCenter(cells[i]);
+			Vector2 direction = ((Vector2)step).Normalized();
+			Vector2 from = CellToLocalCenter(cells[i - 1]);
+			Vector2 to = CellToLocalCenter(cells[i]);
 
 			// leave bends and road ends clear
 			if (i == 1 || cells[i - 1] - cells[i - 2] != step)
@@ -1000,7 +1020,7 @@ public partial class RoadGraph : Node2D
 		}
 	}
 
-	private void DrawRoadJoint(Godot.Vector2 center, Color color, float roadWidth)
+	private void DrawRoadJoint(Vector2 center, Color color, float roadWidth)
 	{
 		DrawCircle(center, roadWidth * 0.5f, color, true, -1.0f, true);
 	}
@@ -1017,7 +1037,7 @@ public partial class RoadGraph : Node2D
 			Color outline = _rectDeletes ? DeleteOutlineColor : SelectOutlineColor;
 
 			DrawDeleteRect(new Rect2(CellToLocal(min),
-				new Godot.Vector2((max.X - min.X + 1) * CellSize, (max.Y - min.Y + 1) * CellSize)), fill, outline);
+				new Vector2((max.X - min.X + 1) * CellSize, (max.Y - min.Y + 1) * CellSize)), fill, outline);
 		}
 		else if (_hasSelection)
 		{
@@ -1046,7 +1066,7 @@ public partial class RoadGraph : Node2D
 		bool changed = false;
 
 		foreach (RoadSegment segment in segmentsSnapshot)
- {
+		{
 			var remainingRuns = new List<List<Vector2I>>();
 			var currentRun = new List<Vector2I>();
 			bool segmentWasAffected = false;
@@ -1125,7 +1145,7 @@ public partial class RoadGraph : Node2D
 	private void VerifyCellConversions()
 	{
 		Vector2I originalCell = new Vector2I(-2, 3);
-		Godot.Vector2 localPosition = CellToLocal(originalCell);
+		Vector2 localPosition = CellToLocal(originalCell);
 		Vector2I convertedBack = LocalToCell(localPosition);
 
 		if (convertedBack != originalCell)

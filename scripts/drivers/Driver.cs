@@ -153,8 +153,15 @@ public partial class Driver : Node2D
     internal int WaypointCount => _waypoints.Count;
     private bool _backOut;
 
-    //other Drivers currently in the simulation
-    private IEnumerable<Driver> _otherDrivers;
+    internal bool IsHeadingToward(Vector2 point)
+    {
+        if (!IsMoving || _currentWaypoint >= _waypoints.Count) return false;
+        Vector2 position = GlobalPosition;
+        return (_waypoints[_currentWaypoint] - position).Dot(point - position) > 0.0f;
+    }
+
+    private DriverTrafficIndex _trafficIndex;
+    private readonly List<Driver> _nearbyDrivers = new();
 
     private const float SafeFollowDistance = 32.0f;
     private const float DetectionDistance = 70.0f;
@@ -166,14 +173,25 @@ public partial class Driver : Node2D
 
     private const float CarHalfLength = 15.0f;
     private const float CarHalfWidth = 7.0f;
+    private const float OverlapRangeSquared = 4 * (CarHalfLength * CarHalfLength + CarHalfWidth * CarHalfWidth);
+    private static readonly float OverlapRange = Mathf.Sqrt(OverlapRangeSquared);
 
     private readonly HashSet<int> _overlappingDrivers = new();
     private readonly HashSet <int> _overlappingDriversThisFrame = new();
 
 
-    public void SetOtherDrivers(IEnumerable<Driver> drivers)
+    internal void SetTrafficIndex(DriverTrafficIndex trafficIndex)
     {
-        _otherDrivers = drivers;
+        _trafficIndex = trafficIndex;
+        _trafficIndex.Add(this);
+    }
+
+    private void MoveTo(Vector2 position)
+    {
+        Vector2 previous = GlobalPosition;
+        if (previous == position) return;
+        GlobalPosition = position;
+        _trafficIndex?.Move(this, previous, position);
     }
 
     //signaled intersections in this run
@@ -190,11 +208,11 @@ public partial class Driver : Node2D
         _junctions = junctions;
     }
 
-    //true when the driver has to wait at a stop line this frame
-    private bool HeldAtJunction(Vector2 direction, double delta)
+    // limits how far the driver can move at a junction
+    private float HeldAtJunction(Vector2 direction, double delta, float travel)
     {
         NearControlledJunction = false;
-        if (_junctions == null || _junctions.Count == 0) return false;
+        if (_junctions == null || _junctions.Count == 0) return travel;
 
         //driving through a junction: release it once past it and heading away
         if (_insideJunction != null)
@@ -208,7 +226,7 @@ public partial class Driver : Node2D
             else
             {
                 NearControlledJunction = true;
-                return false;
+                return travel;
             }
         }
 
@@ -216,26 +234,51 @@ public partial class Driver : Node2D
         {
             Vector2 toCenter = junction.Center - GlobalPosition;
             float distance = toCenter.Length();
-            if (distance > junction.StopDistance * 1.5f) continue;
+            float toLine = 0.0f;
+            bool mayEnter;
+            if (junction.Settings.Type == SignalType.TrafficLight)
+            {
+                if (distance > junction.StopDistance * 1.5f + travel) continue;
+                Vector2 approach = junction.GetApproach(GlobalPosition);
+                float towardLine = -direction.Dot(approach);
+                if (towardLine <= 0.0f) continue;
 
-            NearControlledJunction = true;
+                toLine = Mathf.Max(0.0f, (-toCenter.Dot(approach) - junction.StopDistance) / towardLine);
+                Vector2 atLine = -toCenter + direction * toLine;
+                if (Mathf.Abs(atLine.Cross(approach)) > junction.StopDistance) continue;
 
-            //only stop for a junction ahead, once at its stop line
-            if (distance > junction.StopDistance || toCenter.Dot(direction) <= 0) continue;
+                NearControlledJunction = true;
+                if (toLine > travel) continue;
+                Vector2 exit = -approach;
+                // look ahead to the next waypoint to determine where the vehicle is going
+                if (_currentWaypoint + 1 < _waypoints.Count &&
+                    _waypoints[_currentWaypoint].DistanceSquaredTo(junction.Center) < junction.StopDistance * junction.StopDistance)
+                {
+                    exit = junction.GetApproach(_waypoints[_currentWaypoint + 1]);
+                }
+                mayEnter = junction.RequestTrafficLight(this, approach, exit, toLine <= 0.01f, delta);
+            }
+            else
+            {
+                if (distance > junction.StopDistance * 1.5f) continue;
+                NearControlledJunction = true;
+                if (distance > junction.StopDistance || toCenter.Dot(direction) <= 0) continue;
+                mayEnter = junction.RequestEntry(this, delta);
+            }
 
-            if (junction.RequestEntry(this, delta))
+            if (mayEnter)
             {
                 _insideJunction = junction;
                 _waitingAt = null;
-                return false;
+                return travel;
             }
 
             _waitingAt = junction;
-            return true;
+            return toLine;
         }
 
         _waitingAt = null;
-        return false;
+        return travel;
     }
 
     //lets go of any junction when the driver leaves the road
@@ -251,15 +294,18 @@ public partial class Driver : Node2D
     private float GetMovementSpeed(Vector2 direction)
     {
         float movementSpeed = Speed;
-        if (_otherDrivers == null)
+        if (_trafficIndex == null)
         {
             return movementSpeed;
         }
 
         Vector2 sideDirection = new Vector2(-direction.Y, direction.X);
         float followRange = Personality == DriverPersonality.Aggressive ? AggressiveFollowRange : DetectionDistance;
+        Vector2 position = GlobalPosition;
+        _trafficIndex.CollectNearby(position, followRange + LaneDetectionWidth, _nearbyDrivers);
+        float maxDistanceSquared = followRange * followRange + LaneDetectionWidth * LaneDetectionWidth;
 
-        foreach (Driver other in _otherDrivers)
+        foreach (Driver other in _nearbyDrivers)
         {
             //prevent checking itself
             if (other == this || (!other.IsMoving && !other.IsWaitingInLane))
@@ -273,9 +319,9 @@ public partial class Driver : Node2D
                 continue;
             }
 
-            Vector2 difference = other.GlobalPosition - GlobalPosition;
-
-            float distance = difference.Length();
+            Vector2 difference = other.GlobalPosition - position;
+            float distanceSquared = difference.LengthSquared();
+            if (distanceSquared > maxDistanceSquared) continue;
 
             //get other car direction
             Vector2 otherDirection = new Vector2(Mathf.Cos(other.Rotation), Mathf.Sin(other.Rotation));
@@ -286,7 +332,7 @@ public partial class Driver : Node2D
             bool directionCross = directionDot < 0.866f;
 
             //handle cars in deadlock crossing (signaled junctions handle this themselves)
-            if (other.IsMoving && directionCross && distance < IntersectionConflictDistance &&
+            if (other.IsMoving && directionCross && distanceSquared < IntersectionConflictDistance * IntersectionConflictDistance &&
                 !NearControlledJunction && !other.NearControlledJunction)
             {
                 //lower driver id gets temp priority
@@ -326,12 +372,14 @@ public partial class Driver : Node2D
     //overlap stats for collisions
     private void UpdateOverlapStatistics(double delta)
     {
-        if (_otherDrivers == null)
+        if (_trafficIndex == null)
             return;
 
         _overlappingDriversThisFrame.Clear();
+        Vector2 position = GlobalPosition;
+        _trafficIndex.CollectNearby(position, OverlapRange, _nearbyDrivers);
 
-        foreach (Driver other in _otherDrivers)
+        foreach (Driver other in _nearbyDrivers)
         {
             
             if (other == this || other.DriverId <= DriverId)
@@ -341,7 +389,8 @@ public partial class Driver : Node2D
             if (!other.IsMoving && !other.IsWaitingInLane)
                 continue;
 
-            if (AreVehiclesOverlapping(other))
+            Vector2 difference = other.GlobalPosition - position;
+            if (difference.LengthSquared() <= OverlapRangeSquared && AreVehiclesOverlapping(other, difference))
             {
                 _overlappingDriversThisFrame.Add(other.DriverId);
 
@@ -364,7 +413,7 @@ public partial class Driver : Node2D
         }
     }
 
-    private bool AreVehiclesOverlapping(Driver other)
+    private bool AreVehiclesOverlapping(Driver other, Vector2 difference)
     {
         Vector2 forwardA = new Vector2(
             Mathf.Cos(Rotation),
@@ -379,8 +428,6 @@ public partial class Driver : Node2D
         );
 
         Vector2 sideB = new Vector2(-forwardB.Y, forwardB.X);
-
-        Vector2 difference = other.GlobalPosition - GlobalPosition;
 
         return OverlapsOnAxis(difference, forwardA, forwardA, sideA, forwardB, sideB)
             && OverlapsOnAxis(difference, sideA, forwardA, sideA, forwardB, sideB)
@@ -525,7 +572,7 @@ public partial class Driver : Node2D
         if (IsMoving)
         {
             // Start at the first point in the route.
-            GlobalPosition = _waypoints[0];
+            MoveTo(_waypoints[0]);
             _currentWaypoint = 1;
         }
     }
@@ -608,7 +655,7 @@ public partial class Driver : Node2D
 
         if (direction.Length() < 1.0f)
         {
-            GlobalPosition = target;
+            MoveTo(target);
             _currentWaypoint++;
             UpdateTunnelClipping();
 
@@ -630,30 +677,25 @@ public partial class Driver : Node2D
         Speed = GetSpeedForLimit(_waypointSpeedLimits[speedIndex]);
 
         // stop at signals, then check for other cars
-        bool held = HeldAtJunction(direction.Normalized(), delta);
-        float movementSpeed = held ? 0.0f : GetMovementSpeed(direction.Normalized());
+        Vector2 heading = direction.Normalized();
+        float stepTime = (float)delta * (reversing ? 0.5f : 1.0f);
+        float travel = HeldAtJunction(heading, delta, Speed * stepTime);
+        if (travel > 0.0f) travel = Mathf.Min(travel, GetMovementSpeed(heading) * stepTime);
 
         //track time slowed by traffic (includes waiting at signals)
-        if (movementSpeed < Speed - 0.1f)
+        if (travel < (Speed - 0.1f) * stepTime)
         {
             CongestionTimeSeconds += delta;
         }
         
-        if (reversing) movementSpeed *= 0.5f;
-
         // move to next point with adjusted speed
-        float distance = movementSpeed * (float)delta;
-
-        GlobalPosition = GlobalPosition.MoveToward(
-            target,
-            distance
-        );
+        MoveTo(GlobalPosition.MoveToward(target, travel));
         UpdateTunnelClipping();
 
         // check that car made it 
         if (GlobalPosition.DistanceTo(target) < 1.0f)
         {
-            GlobalPosition = target;
+            MoveTo(target);
             _currentWaypoint++;
             UpdateTunnelClipping();
 
