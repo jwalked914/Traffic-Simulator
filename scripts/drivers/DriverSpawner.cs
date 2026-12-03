@@ -101,6 +101,8 @@ public partial class DriverSpawner : Node2D
 	private SimClock _clock;
 	private double _duration;
 	private readonly HashSet<Driver> _drivers = new();
+	private readonly DriverTrafficIndex _trafficIndex = new();
+	private readonly List<Driver> _nearbySpawn = new();
 	private readonly List<SpawnPlan> _plans = new();
 
 	private sealed record RoadRoute(LaneID[] Lanes, Vector2[] Points, float Distance, float[] SpeedLimits);
@@ -221,6 +223,7 @@ public partial class DriverSpawner : Node2D
 		TotalOverlapEvents = 0;
 		_duration = durationSeconds;
 		IsRunning = true;
+		_roads.QueueRedraw();
 		StateChanged?.Invoke();
 		return true;
 	}
@@ -231,7 +234,12 @@ public partial class DriverSpawner : Node2D
 	{
 		if (!IsRunning) return;
 		ElapsedSeconds = Math.Min(_duration, ElapsedSeconds + delta);
-		foreach (JunctionController junction in _junctionControllers.Values) junction.Update(delta);
+		bool lightsChanged = false;
+		foreach (JunctionController junction in _junctionControllers.Values)
+		{
+			lightsChanged |= junction.Update(delta);
+		}
+		if (lightsChanged) _roads.QueueRedraw();
 		UpdateResidents();
 		ReserveParkingForArrivals(waiting: true);
 		ReserveParkingForArrivals(waiting: false);
@@ -264,7 +272,8 @@ public partial class DriverSpawner : Node2D
 		Vector2 sourceMouth = ProjectToOpening(trip.Outbound.Points[0], sourceOpening, sourceDirection);
 		if (resident) sourceMouth = GetHomeMouth(sourceOpening, sourceDirection, departing: true);
 		Vector2 spawnPosition = sourceMouth - sourceDirection * _roads.RoadWidth;
-		foreach (Driver existingDriver in _drivers)
+		_trafficIndex.CollectNearby(spawnPosition, 34.0f, _nearbySpawn);
+		foreach (Driver existingDriver in _nearbySpawn)
 		{
 			if (existingDriver.GlobalPosition.DistanceTo(spawnPosition) < 34.0f) return false;
 		}
@@ -306,12 +315,11 @@ public partial class DriverSpawner : Node2D
 			_residents.Add(driver, new ResidentTrip { Home = plan.Source, Trip = trip, LotEntranceWaypoint = lotEntranceWaypoint });
 		}
 		driver.Arrived += OnDriverArrived;
-		//give driver access to other cars and the signals it must obey
-		driver.SetOtherDrivers(_drivers);
 		driver.SetJunctionControllers(_junctionControllers.Values);
 		_drivers.Add(driver);
 		AddChild(driver);
 		driver.SetWaypoints(points, speedLimits);
+		driver.SetTrafficIndex(_trafficIndex);
 		driver.SetTunnelOpenings(sourceOpening, sourceDirection, destinationOpening, destinationDirection);
 		plan.Spawned++;
 		SpawnedCount++;
@@ -592,6 +600,7 @@ public partial class DriverSpawner : Node2D
 		TotalOverlapEvents += driver.OverlapEventCount;
 
 		_drivers.Remove(driver);
+		_trafficIndex.Remove(driver);
 		driver.Arrived -= OnDriverArrived;
 		RemoveChild(driver);
 		driver.QueueFree();
@@ -599,6 +608,7 @@ public partial class DriverSpawner : Node2D
 		{
 			_plans.Clear();
 			IsRunning = false;
+			_roads.QueueRedraw();
 			ClearParking();
 		}
 		StateChanged?.Invoke();
@@ -615,12 +625,16 @@ public partial class DriverSpawner : Node2D
 		}
 
 		_drivers.Clear();
+		_trafficIndex.Clear();
+		_nearbySpawn.Clear();
 		_residents.Clear();
 		_plans.Clear();
+		_junctionControllers.Clear();
 
 		ClearParking();
 
 		IsRunning = false;
+		_roads.QueueRedraw();
 
 		StateChanged?.Invoke();
 	}
@@ -636,6 +650,8 @@ public partial class DriverSpawner : Node2D
 			driver.QueueFree();
 		}
 		_drivers.Clear();
+		_trafficIndex.Clear();
+		_nearbySpawn.Clear();
 		_residents.Clear();
 		_plans.Clear();
 		_junctionControllers.Clear();
@@ -645,6 +661,7 @@ public partial class DriverSpawner : Node2D
 		ReturnedCount = 0;
 		ElapsedSeconds = 0;
 		IsRunning = false;
+		_roads.QueueRedraw();
 		TotalTravelTimeSeconds = 0;
 		TotalIdealTravelTimeSeconds = 0;
 		TotalCongestionTimeSeconds = 0;
@@ -653,7 +670,10 @@ public partial class DriverSpawner : Node2D
 		StateChanged?.Invoke();
 	}
 
-	// one controller per signaled intersection; cars stop this far from the center
+	internal JunctionController GetTrafficLight(Vector2I cell) =>
+		IsRunning ? _junctionControllers.GetValueOrDefault(cell) : null;
+
+	// one controller per signaled intersection
 	private void CreateJunctionControllers()
 	{
 		_junctionControllers.Clear();
@@ -661,7 +681,8 @@ public partial class DriverSpawner : Node2D
 
 		foreach ((Vector2I cell, SignalSettings signal) in _roads.GetActiveSignals())
 		{
-			JunctionController junction = JunctionController.Create(cell, _roads.CellToGlobalCenter(cell), stopDistance, signal, _drivers);
+			JunctionController junction = JunctionController.Create(cell, _roads.CellToGlobalCenter(cell),
+				stopDistance, signal, _trafficIndex);
 			if (junction != null) _junctionControllers[cell] = junction;
 		}
 	}
