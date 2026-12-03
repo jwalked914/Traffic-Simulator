@@ -46,8 +46,9 @@ anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -300.0
+offset_top = 5.0
 offset_right = 300.0
-offset_bottom = 110.0
+offset_bottom = 142.0
 grow_horizontal = 2
 theme_override_styles/panel = ExtResource("5_t1f3t")
 
@@ -127,6 +128,47 @@ horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="SimMenuButton" parent="." unique_id=1233140219 instance=ExtResource("4_eohe1")]
-offset_right = -29.999992
-offset_bottom = -30.0
+offset_left = 5.0
+offset_top = 5.0
+offset_right = -24.999992
+offset_bottom = -25.0
 theme_override_styles/pressed = ExtResource("5_t1f3t")
+
+[node name="ScoresButton" type="Button" parent="." unique_id=959893322]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -260.0
+offset_top = 5.0
+offset_right = -10.0
+offset_bottom = 55.0
+grow_horizontal = 0
+theme_override_styles/normal = ExtResource("5_7o2ne")
+theme_override_styles/pressed = ExtResource("6_gluwf")
+theme_override_styles/hover = ExtResource("7_ah7cs")
+text = "Scores
+
+"
+
+[node name="ScoresPanel" type="PanelContainer" parent="." unique_id=1420470672]
+visible = false
+custom_minimum_size = Vector2(250, 250)
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -260.0
+offset_top = 61.0
+offset_right = -10.0
+offset_bottom = 161.0
+grow_horizontal = 0
+theme_override_styles/panel = ExtResource("5_t1f3t")
+
+[node name="Scroll" type="ScrollContainer" parent="ScoresPanel" unique_id=2077526405]
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="ScoresList" type="VBoxContainer" parent="ScoresPanel/Scroll" unique_id=622124660]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ResultsDialog" type="AcceptDialog" parent="." unique_id=22389181]

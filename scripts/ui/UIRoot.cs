@@ -73,7 +73,7 @@ public partial class UIRoot : CanvasLayer
 
 		_roads = GetNode<RoadGraph>("../World/RoadGraph");
 		_inspector.SetParkingScale(_roads.CellSize, _roads.RoadWidth);
-		//connect road settings to rod graph
+		//connect road settings to road graph
 		_inspector.RoadSettingsChanged += OnRoadSettingsChanged;
 
 		//apply starting speed limit
@@ -111,13 +111,13 @@ public partial class UIRoot : CanvasLayer
 		_messageDialog = new AcceptDialog { Title = "Scenario" };
 		AddChild(_messageDialog);
 
-		_resultsDialog = new AcceptDialog
-		{
-			Title = "Simulation Results"
-		};
-		AddChild(_resultsDialog);
-
-		CreateScoresMenu();
+		_resultsDialog = GetNode<AcceptDialog>("ResultsDialog");
+		_scoresButton = GetNode<Button>("ScoresButton");
+		_scoresPanel = GetNode<PanelContainer>("ScoresPanel");
+		_scoresList = GetNode<VBoxContainer>("ScoresPanel/Scroll/ScoresList");
+		_scoresButton.Pressed += () => _scoresPanel.Visible = !_scoresPanel.Visible;
+		RefreshScoresMenu();
+		UpdateScoreChip();
 
 		_toolBox.ToolSelected += OnToolSelected;
 		_inspector.DraftChanged += _structures.SetDraft;
@@ -142,62 +142,6 @@ public partial class UIRoot : CanvasLayer
 		RefreshSimulationControls();
 	}
 
-	private void CreateScoresMenu()
-	{
-		_scoresButton = new Button
-		{
-			Text = "Scores",
-			CustomMinimumSize = new Vector2(130, 36)
-		};
-
-		_scoresButton.AnchorLeft = 1;
-		_scoresButton.AnchorRight = 1;
-		_scoresButton.AnchorTop = 0;
-		_scoresButton.AnchorBottom = 0;
-
-		_scoresButton.OffsetLeft = -142;
-		_scoresButton.OffsetRight = -12;
-		_scoresButton.OffsetTop = 12;
-		_scoresButton.OffsetBottom = 48;
-
-		AddChild(_scoresButton);
-
-		_scoresButton.Pressed += () =>
-		{
-			_scoresPanel.Visible = !_scoresPanel.Visible;
-		};
-
-		_scoresPanel = new PanelContainer();
-
-		_scoresPanel.AnchorLeft = 1;
-		_scoresPanel.AnchorRight = 1;
-		_scoresPanel.AnchorTop = 0;
-		_scoresPanel.AnchorBottom = 0;
-
-   		_scoresPanel.OffsetLeft = -262;
-		_scoresPanel.OffsetRight = -12;
-		_scoresPanel.OffsetTop = 54;
-		_scoresPanel.OffsetBottom = 300;
-
-		_scoresPanel.Visible = false;
-		AddChild(_scoresPanel);
-
-		ScrollContainer scroll = new ScrollContainer
-		{
-			CustomMinimumSize = new Vector2(240, 230),
-			HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-			VerticalScrollMode = ScrollContainer.ScrollMode.Auto
-		};
-
-		_scoresPanel.AddChild(scroll);
-		_scoresList = new VBoxContainer
-		{
-			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
-		};
-
-		scroll.AddChild(_scoresList);
-		RefreshScoresMenu();
-	}
 
 	private void RefreshScoresMenu()
 	{
@@ -236,8 +180,37 @@ public partial class UIRoot : CanvasLayer
 			};
 
 			_scoresList.AddChild(scoreButton);
+			scoreButton.AddThemeColorOverride("font_color", ScoreColor(record.TotalScore)); // colors history
 		}
 	}
+
+	// red under 50, yellow 50-79, green 80+
+private static Color ScoreColor(double score) =>
+	score >= 80 ? new Color(0.45f, 0.85f, 0.45f) :
+	score >= 50 ? new Color(0.95f, 0.8f, 0.3f) :
+	new Color(0.95f, 0.4f, 0.4f);
+
+// shows the latest score on the chip, or a dash before the first run
+private void UpdateScoreChip()
+{
+	if (_scoreHistory.Count == 0)
+	{
+		_scoresButton.Text = "— / 100";
+		_scoresButton.RemoveThemeColorOverride("font_color");
+		_scoresButton.RemoveThemeColorOverride("font_hover_color");
+		_scoresButton.RemoveThemeColorOverride("font_pressed_color");
+		_scoresButton.RemoveThemeColorOverride("font_focus_color");
+		return;
+	}
+
+	double score = _scoreHistory[^1].TotalScore;
+	Color color = ScoreColor(score);
+	_scoresButton.Text = $"{score:F0} / 100";
+	_scoresButton.AddThemeColorOverride("font_color", color);
+	_scoresButton.AddThemeColorOverride("font_hover_color", color);
+	_scoresButton.AddThemeColorOverride("font_pressed_color", color);
+	_scoresButton.AddThemeColorOverride("font_focus_color", color);
+}
 
 	private void ShowSavedScore (ScoreRecord record)
 	{
@@ -565,6 +538,7 @@ public partial class UIRoot : CanvasLayer
 
 		_scoreHistory.Add(record);
 		RefreshScoresMenu();
+		UpdateScoreChip();
 		_scoresPanel.Visible = false;
 		_resultsDialog.Title = record.Name;
     	_resultsDialog.DialogText = record.Breakdown;
@@ -576,6 +550,7 @@ public partial class UIRoot : CanvasLayer
 		_scoreHistory.Clear();
 		_scoresPanel.Visible = false;
 		RefreshScoresMenu();
+		UpdateScoreChip();
 	}
 
 	private void OnDayEnded()
