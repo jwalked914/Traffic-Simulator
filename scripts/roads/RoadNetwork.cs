@@ -136,7 +136,6 @@ public class RoadNetwork
 		if (HasExternalAttachmentAt != null && HasExternalAttachmentAt(cell)) return false;
 
 		var incident = _segments.Where(s => s.A == cell || s.B == cell).ToList();
-		GD.Print($"TryMergeAt({cell}) incident={incident.Count}");
 		if (incident.Count != 2) return false;
 
 		RoadSegment seg1 = incident[0];
