@@ -33,6 +33,7 @@ public partial class UIRoot : CanvasLayer
 		public string Name {get; set;}
 		public double TotalScore { get; set;}
 		public string Breakdown { get; set;}
+		public ScenarioData DesignSnapshot { get; set;}
 	}
 
 	private readonly List<ScoreRecord> _scoreHistory = new();
@@ -40,6 +41,10 @@ public partial class UIRoot : CanvasLayer
 	private Button _scoresButton;
 	private PanelContainer _scoresPanel;
 	private VBoxContainer _scoresList;
+
+	private Window _scoreOptionsWindow;
+	private ScoreRecord _selectedScore;
+	private ConfirmationDialog _confirmRevert;
 
 	// save/load dialogs
 	private FileDialog _fileDialog;
@@ -119,6 +124,7 @@ public partial class UIRoot : CanvasLayer
 		_scoresButton = GetNode<Button>("ScoresButton");
 		_scoresPanel = GetNode<PanelContainer>("ScoresPanel");
 		_scoresList = GetNode<VBoxContainer>("ScoresPanel/Scroll/ScoresList");
+		CreateScoreOptionsWindow();
 		_scoresButton.Pressed += () => _scoresPanel.Visible = !_scoresPanel.Visible;
 		RefreshScoresMenu();
 		UpdateScoreChip();
@@ -218,9 +224,15 @@ private void UpdateScoreChip()
 
 	private void ShowSavedScore (ScoreRecord record)
 	{
+		_selectedScore = record;
+		_scoreOptionsWindow.PopupCentered();
+	}
+
+	private void DisplaySavedScore(ScoreRecord record)
+	{
 		_resultsDialog.Title = record.Name;
 		_resultsDialog.DialogText = record.Breakdown;
-		_resultsDialog.PopupCentered();
+		_resultsDialog.PopupCentered();	
 	}
 
 	// handles all keyboard shortcuts
@@ -526,6 +538,125 @@ private void UpdateScoreChip()
 		_messageDialog.PopupCentered();
 	}
 
+	private void CreateScoreOptionsWindow()
+	{
+    	_scoreOptionsWindow = new Window
+    	{
+        	Title = "Score Options",
+        	Size = new Vector2I(360, 200),
+        	Unresizable = true,
+        	Visible = false
+    	};
+
+    	MarginContainer margin = new MarginContainer
+    	{
+        	AnchorRight = 1,
+        	AnchorBottom = 1,
+        	OffsetLeft = 15,
+        	OffsetTop = 15,
+        	OffsetRight = -15,
+        	OffsetBottom = -15
+    	};
+
+    	VBoxContainer container = new VBoxContainer
+    	{
+        	SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        	SizeFlagsVertical = Control.SizeFlags.ExpandFill
+    	};
+
+    	container.AddThemeConstantOverride("separation", 10);
+
+    	Button viewButton = new Button
+    	{
+        	Text = "View full score breakdown",
+        	CustomMinimumSize = new Vector2(300, 40),
+        	SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+    	};
+
+    	viewButton.Pressed += () =>
+    	{
+        	_scoreOptionsWindow.Hide();
+
+        	if (_selectedScore != null)
+            	DisplaySavedScore(_selectedScore);
+    	};
+
+    	Button revertButton = new Button
+    	{
+        	Text = "Revert to this design",
+        	CustomMinimumSize = new Vector2(300, 40),
+        	SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+    	};
+
+    	revertButton.Pressed += () =>
+    	{
+        	_scoreOptionsWindow.Hide();
+
+        	if (_selectedScore != null)
+        	{
+            	_confirmRevert.DialogText =
+                	$"Are you sure you want to replace the current design with {_selectedScore.Name}?";
+
+            	_confirmRevert.PopupCentered();
+        	}
+    	};
+
+    	Button cancelButton = new Button
+    	{
+        	Text = "Cancel",
+        	CustomMinimumSize = new Vector2(300, 35),
+        	SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+    	};
+
+    	cancelButton.Pressed += () => _scoreOptionsWindow.Hide();
+
+    	container.AddChild(viewButton);
+    	container.AddChild(revertButton);
+    	container.AddChild(cancelButton);
+
+    	margin.AddChild(container);
+    	_scoreOptionsWindow.AddChild(margin);
+
+    	_scoreOptionsWindow.CloseRequested += () => _scoreOptionsWindow.Hide();
+
+    	AddChild(_scoreOptionsWindow);
+
+    	_confirmRevert = new ConfirmationDialog
+    	{
+        	Title = "Confirm Revert",
+        	DialogText = "Are you sure you want to replace the current design?"
+    	};
+
+    	_confirmRevert.Confirmed += RevertToSelectedScore;
+
+    	AddChild(_confirmRevert);
+	}
+
+	private void RevertToSelectedScore()
+	{
+		if (_selectedScore == null || _selectedScore.DesignSnapshot == null)
+		{
+			_messageDialog.Title = "Restore Failed";
+			_messageDialog.DialogText = "The saved design could not be found.";
+			_messageDialog.PopupCentered();
+			return;
+		}
+
+		ImportResult result = _scenario.Restore(_selectedScore.DesignSnapshot);
+
+		if (!result.Success)
+		{
+			_messageDialog.Title = "Restore Failed";
+			_messageDialog.DialogText = string.Join("\n", result.Errors);
+			_messageDialog.PopupCentered();
+			return;
+		}
+
+		_messageDialog.Title = "Design Restored";
+		_messageDialog.DialogText = $"{_selectedScore.Name} has been restored successfully.";
+		_messageDialog.PopupCentered();
+	}
+
 	private void ShowSimulationResults()
 	{
     	string results =
@@ -549,7 +680,8 @@ private void UpdateScoreChip()
 		{
 			Name = $"Sim {_scoreHistory.Count + 1}",
 			TotalScore = _drivers.TotalScore,
-			Breakdown = results
+			Breakdown = results,
+			DesignSnapshot = _scenario.Capture()
 		};
 
 		_scoreHistory.Add(record);

@@ -40,6 +40,33 @@ public partial class ScenarioManager : Node
 		SetDirty(false);
 	}
 
+	public ImportResult Restore(ScenarioData data)
+	{
+		ImportResult failed = new ImportResult();
+
+		if (data == null)
+		{
+			failed.Errors.Add("No saved design was found.");
+			return failed;
+		}
+
+		ImportResult validation = Validate(data, Vector2I.Zero, checkLiveWorld: false);
+
+		if (!validation.Success)
+		return validation;
+
+		NewScenario();
+		ImportResult result = Commit(data, Vector2I.Zero);
+
+		if (result.Success)
+		{
+			CurrentPath = null;
+			SetDirty(true);
+		}
+
+		return result;
+	}
+
 	public ScenarioData Capture()
 	{
 		var data = new ScenarioData
