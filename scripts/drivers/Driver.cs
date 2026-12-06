@@ -23,6 +23,7 @@ public partial class Driver : Node2D
     public double TravelTimeSeconds { get; private set; }
     public double IdealTravelTimeSeconds { get; private set; }
     public double CongestionTimeSeconds { get; private set; }
+    public double ControlWaitTimeSeconds { get; private set; }
     public double OverlapTimeSeconds { get; private set; }
     public int OverlapEventCount { get; private set; }
 
@@ -291,6 +292,47 @@ public partial class Driver : Node2D
         NearControlledJunction = false;
     }
 
+    //checks whether another vehicle is ahead in the same lane
+    //used to distinguish a normal wait from waiting congestion
+    private bool HasVehicleAhead(Vector2 direction)
+    {
+        if (_trafficIndex == null)
+            return false;
+
+        Vector2 sideDirection = new Vector2(-direction.Y, direction.X);
+        float followRange = Personality == DriverPersonality.Aggressive
+            ? AggressiveFollowRange
+            : DetectionDistance;
+
+        Vector2 position = GlobalPosition;
+
+        _trafficIndex.CollectNearby(
+            position,
+            followRange + LaneDetectionWidth,
+            _nearbyDrivers
+        );
+
+        foreach (Driver other in _nearbyDrivers)
+        {
+            if (other == this || (!other.IsMoving && !other.IsWaitingInLane))
+                continue;
+
+            Vector2 difference = other.GlobalPosition - position;
+
+            float distanceAhead = difference.Dot(direction);
+            float sideDistance = Mathf.Abs(difference.Dot(sideDirection));
+
+            if (distanceAhead > 0 &&
+                distanceAhead < followRange &&
+                sideDistance < LaneDetectionWidth)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private float GetMovementSpeed(Vector2 direction)
     {
         float movementSpeed = Speed;
@@ -547,6 +589,7 @@ public partial class Driver : Node2D
             TravelTimeSeconds = 0;
             IdealTravelTimeSeconds = 0;
             CongestionTimeSeconds = 0;
+            ControlWaitTimeSeconds = 0;
 
             OverlapTimeSeconds = 0;
             OverlapEventCount = 0;
@@ -682,8 +725,16 @@ public partial class Driver : Node2D
         float travel = HeldAtJunction(heading, delta, Speed * stepTime);
         if (travel > 0.0f) travel = Mathf.Min(travel, GetMovementSpeed(heading) * stepTime);
 
-        //track time slowed by traffic (includes waiting at signals)
-        if (travel < (Speed - 0.1f) * stepTime)
+        //check whether normal wait or congestion
+        bool normalControlWait = _waitingAt != null && !HasVehicleAhead(heading);
+
+        if (normalControlWait)
+        {
+            ControlWaitTimeSeconds += delta;
+        }
+
+        //only count slowdowns as congestin when not normal waits at junction
+        if (!normalControlWait && travel < (Speed - 0.1f) * stepTime)
         {
             CongestionTimeSeconds += delta;
         }

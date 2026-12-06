@@ -15,6 +15,9 @@ public partial class DriverSpawner : Node2D
 	//travel time
 	public double TotalTravelTimeSeconds { get; private set; }
 	public double TotalIdealTravelTimeSeconds { get; private set; }
+	public double TotalControlWaitTimeSeconds { get; private set; }
+
+	public double AdjustedTravelTimeSeconds => Math.Max(0, TotalTravelTimeSeconds - TotalControlWaitTimeSeconds);
 	public int CompletedTripCount => ConsumedCount + ReturnedCount;
 	public double AverageTravelTimeSeconds => 
 		CompletedTripCount > 0
@@ -24,8 +27,8 @@ public partial class DriverSpawner : Node2D
 	public double TotalCongestionTimeSeconds { get; private set; }
 
 	public double AverageCongestionPercent =>
-		TotalTravelTimeSeconds > 0
-			? TotalCongestionTimeSeconds / TotalTravelTimeSeconds * 100.0
+		AdjustedTravelTimeSeconds > 0
+			? TotalCongestionTimeSeconds / AdjustedTravelTimeSeconds * 100.0
 			: 0;
 
 	public double TotalOverlapTimeSeconds { get; private set; }
@@ -41,9 +44,9 @@ public partial class DriverSpawner : Node2D
 
 
 	public double TravelTimeScore =>
-		CompletedTripCount > 0 && TotalTravelTimeSeconds > 0
+		CompletedTripCount > 0 && AdjustedTravelTimeSeconds > 0
 			? MaxCategoryScore * Math.Clamp(
-				TotalIdealTravelTimeSeconds / TotalTravelTimeSeconds,
+				TotalIdealTravelTimeSeconds / AdjustedTravelTimeSeconds,
 				0.0,
 				1.0)
 			: 0;
@@ -218,6 +221,7 @@ public partial class DriverSpawner : Node2D
 		ElapsedSeconds = 0;
 		TotalTravelTimeSeconds = 0;
 		TotalIdealTravelTimeSeconds = 0;
+		TotalControlWaitTimeSeconds = 0;
 		TotalCongestionTimeSeconds = 0;
 		TotalOverlapTimeSeconds = 0;
 		TotalOverlapEvents = 0;
@@ -595,6 +599,7 @@ public partial class DriverSpawner : Node2D
 
 		TotalTravelTimeSeconds += driver.TravelTimeSeconds;
 		TotalIdealTravelTimeSeconds += driver.IdealTravelTimeSeconds;
+		TotalControlWaitTimeSeconds += driver.ControlWaitTimeSeconds;
 		TotalCongestionTimeSeconds += driver.CongestionTimeSeconds;
 		TotalOverlapTimeSeconds += driver.OverlapTimeSeconds;
 		TotalOverlapEvents += driver.OverlapEventCount;
@@ -664,6 +669,7 @@ public partial class DriverSpawner : Node2D
 		_roads.QueueRedraw();
 		TotalTravelTimeSeconds = 0;
 		TotalIdealTravelTimeSeconds = 0;
+		TotalControlWaitTimeSeconds = 0;
 		TotalCongestionTimeSeconds = 0;
 		TotalOverlapTimeSeconds = 0;
 		TotalOverlapEvents = 0;
