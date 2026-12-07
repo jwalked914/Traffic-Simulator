@@ -49,7 +49,6 @@ public partial class InspectorPanel : Control
 	private Button _decreaseSpeedButton;
 	private Button _increaseSpeedButton;
 
-	private Control _lanesField;
 	private Control _speedField;
 	private Control _signalField;
 	private Control _templateField;
@@ -109,7 +108,6 @@ public partial class InspectorPanel : Control
         _subtitleLabel = content.GetNode<Label>("TypeSubtitle");
         _typeIcon = content.GetNode<TextureRect>("TypeIcon");
         _roadIcon = GD.Load<Texture2D>("res://assets/template_straight.svg");
-        _lanesField = content.GetNode<Control>("LanesField");
         _speedField = content.GetNode<Control>("SpeedField");
         _signalField = content.GetNode<Control>("SignalField");
         _templateField = content.GetNode<Control>("TemplateField");
@@ -345,7 +343,6 @@ public partial class InspectorPanel : Control
 		bool buildingSelected = tool == ToolType.Structure;
 
 		_signalField.Visible = junctionSelected;
-		_lanesField.Visible = roadSelected;
 		_speedField.Visible = roadSelected;
 		_templateField.Visible = junctionSelected;
 		_buildingFields.Visible = buildingSelected;

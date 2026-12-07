@@ -103,7 +103,10 @@ public partial class DriverSpawner : Node2D
 
 	private SimClock _clock;
 	private double _duration;
+	private const double TrafficStep = 1.0 / 60.0;
+	private double _pendingTrafficSeconds;
 	private readonly HashSet<Driver> _drivers = new();
+	private readonly List<Driver> _stepDrivers = new();
 	private readonly DriverTrafficIndex _trafficIndex = new();
 	private readonly List<Driver> _nearbySpawn = new();
 	private readonly List<SpawnPlan> _plans = new();
@@ -226,6 +229,7 @@ public partial class DriverSpawner : Node2D
 		TotalOverlapTimeSeconds = 0;
 		TotalOverlapEvents = 0;
 		_duration = durationSeconds;
+		_pendingTrafficSeconds = 0;
 		IsRunning = true;
 		_roads.QueueRedraw();
 		StateChanged?.Invoke();
@@ -237,6 +241,17 @@ public partial class DriverSpawner : Node2D
 	public override void _Process(double delta)
 	{
 		if (!IsRunning) return;
+		_pendingTrafficSeconds += delta;
+		// keep the same movement step even when the simulation speeds up
+		while (IsRunning && _pendingTrafficSeconds >= TrafficStep)
+		{
+			_pendingTrafficSeconds -= TrafficStep;
+			StepTraffic(TrafficStep);
+		}
+	}
+
+	private void StepTraffic(double delta)
+	{
 		ElapsedSeconds = Math.Min(_duration, ElapsedSeconds + delta);
 		bool lightsChanged = false;
 		foreach (JunctionController junction in _junctionControllers.Values)
@@ -263,6 +278,14 @@ public partial class DriverSpawner : Node2D
 			}
 		}
 		if (spawned) StateChanged?.Invoke();
+
+		// arriving cars can remove themselves during the step
+		_stepDrivers.AddRange(_drivers);
+		foreach (Driver driver in _stepDrivers)
+		{
+			driver.Advance(delta);
+		}
+		_stepDrivers.Clear();
 	}
 
 	private bool SpawnDriver(SpawnPlan plan)
@@ -288,11 +311,14 @@ public partial class DriverSpawner : Node2D
 		points.AddRange(trip.Outbound.Points);
 		speedLimits.AddRange(trip.Outbound.SpeedLimits);
 		int lotEntranceWaypoint = points.Count - 1;
+		int parkingDrivewayWaypoint = -1;
 		Vector2 destinationOpening = default;
 		Vector2 destinationDirection = default;
 		if (resident)
 		{
 			Vector2[] approach = trip.Destination.GetParkingApproachPath();
+			// the second approach point is where the driveway meets the lot
+			parkingDrivewayWaypoint = points.Count + 1;
 			points.AddRange(approach.Select(_structures.ToGlobal));
 			speedLimits.AddRange(Enumerable.Repeat(35.0f, approach.Length));
 		}
@@ -322,7 +348,8 @@ public partial class DriverSpawner : Node2D
 		driver.SetJunctionControllers(_junctionControllers.Values);
 		_drivers.Add(driver);
 		AddChild(driver);
-		driver.SetWaypoints(points, speedLimits);
+		driver.SetWaypoints(points, speedLimits, parkingDrivewayWaypoint: parkingDrivewayWaypoint);
+		if (resident) driver.SetParkingApproach(trip.Destination, lotEntranceWaypoint + 1);
 		driver.SetTrafficIndex(_trafficIndex);
 		driver.SetTunnelOpenings(sourceOpening, sourceDirection, destinationOpening, destinationDirection);
 		plan.Spawned++;
@@ -542,7 +569,7 @@ public partial class DriverSpawner : Node2D
 		var speedLimits = Enumerable.Repeat(35.0f, exit.Length).ToList();
 		speedLimits.AddRange(route.SpeedLimits);
 		speedLimits.AddRange(Enumerable.Repeat(route.SpeedLimits[^1], 2));
-		driver.SetWaypoints(points, speedLimits, backOut: true);
+		driver.SetWaypoints(points, speedLimits, backOut: true, parkingDrivewayWaypoint: exit.Length - 1);
 		driver.SetTunnelOpenings(default, default, opening, facing);
 	}
 

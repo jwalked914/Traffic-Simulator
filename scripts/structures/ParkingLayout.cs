@@ -75,7 +75,7 @@ public class ParkingLayout
 	{
 		Vector2 road = GridMath.CellToLocalCenter(accessCell, _cellSize);
 		road.X += AisleWidth / 6;
-		float queueY = Lot.End.Y - AisleWidth * 0.25f;
+		float queueY = Lot.End.Y - AisleWidth / 6;
 		return new[] { road, new Vector2(road.X, queueY), new Vector2(SideAisle.GetCenter().X, queueY) };
 	}
 
@@ -87,7 +87,7 @@ public class ParkingLayout
 	{
 		Vector2 space = GetSpaceRect(index).GetCenter();
 		float sideX = SideAisle.GetCenter().X;
-		float aisleY = GetAisleRect(index / Columns).End.Y - AisleWidth * 0.75f;
+		float aisleY = GetStallLaneY(index / Columns);
 		return new[] { new Vector2(sideX, aisleY), new Vector2(space.X, aisleY), space };
 	}
 
@@ -98,13 +98,13 @@ public class ParkingLayout
 		Vector2 road = GridMath.CellToLocalCenter(accessCell, _cellSize);
 		road.X -= AisleWidth / 6;
 		int row = index / Columns;
-		float exitY = Lot.End.Y - AisleWidth * 0.75f;
+		float exitY = GetStallLaneY(0);
 		if (row == 0)
 		{
 			return new[] { space, new Vector2(space.X, exitY), new Vector2(road.X, exitY), road };
 		}
 
-		float aisleY = GetAisleRect(row).End.Y - AisleWidth * 0.75f;
+		float aisleY = GetStallLaneY(row);
 		float sideX = SideAisle.GetCenter().X;
 		return new[]
 		{
@@ -112,4 +112,7 @@ public class ParkingLayout
 			new Vector2(sideX, exitY), new Vector2(road.X, exitY), road
 		};
 	}
+
+	// keeps the stall lane clear of cars waiting across the aisle
+	private float GetStallLaneY(int row) => GetAisleRect(row).Position.Y + AisleWidth / 6;
 }
