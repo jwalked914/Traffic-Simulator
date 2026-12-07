@@ -21,12 +21,17 @@ public partial class ScenarioManager : Node
 		_lanes = GetNode<LaneGraph>("../LaneGraph");
 
 		_roads.RoadsChanged += MarkDirty;
+		_roads.SignalChanged += MarkSignalDirty;
 		_structures.StructuresChanged += MarkDirty;
 	}
 
 	public override void _ExitTree()
 	{
-		if (_roads != null) _roads.RoadsChanged -= MarkDirty;
+		if (_roads != null)
+		{
+			_roads.RoadsChanged -= MarkDirty;
+			_roads.SignalChanged -= MarkSignalDirty;
+		}
 		if (_structures != null) _structures.StructuresChanged -= MarkDirty;
 	}
 
@@ -373,6 +378,7 @@ public partial class ScenarioManager : Node
 	}
 
 	private void MarkDirty() => SetDirty(true);
+	private void MarkSignalDirty(Vector2I cell) => MarkDirty();
 	private void SetDirty(bool value)
 	{
 		if (IsDirty == value) return;

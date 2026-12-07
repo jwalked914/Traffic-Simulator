@@ -152,6 +152,14 @@ public partial class Driver : Node2D
     internal int NextWaypoint => _currentWaypoint;
     internal int WaypointCount => _waypoints.Count;
     private bool _backOut;
+    private int _parkingDrivewayWaypoint = -1;
+    // keep driveway priority through the turn back onto the road
+    private bool InParkingDriveway => _parkingDrivewayWaypoint >= 0 &&
+        _currentWaypoint >= _parkingDrivewayWaypoint - 1 &&
+        _currentWaypoint <= _parkingDrivewayWaypoint + (_backOut ? 1 : 0);
+    private Structure _parkingDestination;
+    private int _parkingApproachStart;
+    private int _parkingQueueWaypoint;
 
     internal bool IsHeadingToward(Vector2 point)
     {
@@ -304,6 +312,10 @@ public partial class Driver : Node2D
         Vector2 position = GlobalPosition;
         _trafficIndex.CollectNearby(position, followRange + LaneDetectionWidth, _nearbyDrivers);
         float maxDistanceSquared = followRange * followRange + LaneDetectionWidth * LaneDetectionWidth;
+        bool inParkingDriveway = InParkingDriveway;
+        bool onParkingApproach = _parkingDestination != null && _currentWaypoint >= _parkingApproachStart &&
+            _currentWaypoint <= _parkingQueueWaypoint;
+        float distanceToQueue = onParkingApproach ? GetDistanceToWaypoint(_parkingQueueWaypoint) : 0.0f;
 
         foreach (Driver other in _nearbyDrivers)
         {
@@ -323,6 +335,25 @@ public partial class Driver : Node2D
             float distanceSquared = difference.LengthSquared();
             if (distanceSquared > maxDistanceSquared) continue;
 
+            if (_parkingDestination != null && _parkingDestination == other._parkingDestination &&
+                _currentWaypoint >= _parkingApproachStart && other._currentWaypoint >= other._parkingApproachStart &&
+                (onParkingApproach || other._currentWaypoint <= other._parkingQueueWaypoint))
+            {
+                // follow the queue around its corners instead of crossing through it
+                if (onParkingApproach)
+                {
+                    float otherDistance = other._currentWaypoint <= other._parkingQueueWaypoint
+                        ? other.GetDistanceToWaypoint(other._parkingQueueWaypoint)
+                        : -other.GlobalPosition.DistanceTo(other._waypoints[other._parkingQueueWaypoint]);
+                    float gap = distanceToQueue - otherDistance;
+                    if (gap > 0.0f || (gap == 0.0f && DriverId > other.DriverId))
+                    {
+                        movementSpeed = Mathf.Min(movementSpeed, GetFollowingSpeed(gap, followRange));
+                    }
+                }
+                continue;
+            }
+
             //get other car direction
             Vector2 otherDirection = new Vector2(Mathf.Cos(other.Rotation), Mathf.Sin(other.Rotation));
 
@@ -335,8 +366,11 @@ public partial class Driver : Node2D
             if (other.IsMoving && directionCross && distanceSquared < IntersectionConflictDistance * IntersectionConflictDistance &&
                 !NearControlledJunction && !other.NearControlledJunction)
             {
-                //lower driver id gets temp priority
-                if (DriverId < other.DriverId)
+                // let cars already in the driveway clear it first
+                bool getsPriority = inParkingDriveway != other.InParkingDriveway
+                    ? inParkingDriveway
+                    : DriverId < other.DriverId;
+                if (getsPriority)
                 {
                     continue;
                 }
@@ -360,13 +394,17 @@ public partial class Driver : Node2D
                 }
 
                 // slow down when approaching another car
-                float speedFactor = (distanceAhead - SafeFollowDistance) / (followRange - SafeFollowDistance);
-
-                movementSpeed = Mathf.Min(movementSpeed, Speed * speedFactor);
+                movementSpeed = Mathf.Min(movementSpeed, GetFollowingSpeed(distanceAhead, followRange));
 
             }
         }
         return movementSpeed;
+    }
+
+    private float GetFollowingSpeed(float gap, float followRange)
+    {
+        float factor = Mathf.Clamp((gap - SafeFollowDistance) / (followRange - SafeFollowDistance), 0.0f, 1.0f);
+        return Speed * factor;
     }
 
     //overlap stats for collisions
@@ -535,11 +573,14 @@ public partial class Driver : Node2D
     public void SetWaypoints(
         IEnumerable<Vector2> waypoints,
         IEnumerable<float> speedLimits,
-        bool backOut = false)
+        bool backOut = false,
+        int parkingDrivewayWaypoint = -1)
     {
         _waypoints.Clear();
         _waypoints.AddRange(waypoints);
         _backOut = backOut;
+        _parkingDrivewayWaypoint = parkingDrivewayWaypoint;
+        _parkingDestination = null;
 
         //reset travel time when new route
         if (!backOut)
@@ -599,11 +640,20 @@ public partial class Driver : Node2D
         IsMoving = _currentWaypoint < _waypoints.Count;
     }
 
-    internal float GetRemainingRouteDistance()
+    internal float GetRemainingRouteDistance() => GetDistanceToWaypoint(_waypoints.Count - 1);
+
+    internal void SetParkingApproach(Structure lot, int firstWaypoint)
+    {
+        _parkingDestination = lot;
+        _parkingApproachStart = firstWaypoint;
+        _parkingQueueWaypoint = _waypoints.Count - 1;
+    }
+
+    private float GetDistanceToWaypoint(int endWaypoint)
     {
         float distance = 0;
         Vector2 position = GlobalPosition;
-        for (int i = _currentWaypoint; i < _waypoints.Count; i++)
+        for (int i = _currentWaypoint; i <= endWaypoint; i++)
         {
             distance += position.DistanceTo(_waypoints[i]);
             position = _waypoints[i];
@@ -637,7 +687,7 @@ public partial class Driver : Node2D
     }
 
     
-    public override void _Process(double delta)
+    internal void Advance(double delta)
     {
         // for no route
         if (!IsMoving) return;

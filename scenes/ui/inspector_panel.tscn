@@ -78,6 +78,7 @@ text = "\"Object Subtitle\""
 layout_mode = 2
 
 [node name="LanesField" type="VBoxContainer" parent="PanelContainer/InspectorContent" unique_id=1794088550]
+visible = false
 layout_mode = 2
 size_flags_vertical = 3
 
