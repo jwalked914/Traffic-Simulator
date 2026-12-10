@@ -132,7 +132,7 @@ public partial class StructureGraph : Node2D
 		}
 		return error.Length == 0;
 	}
-	
+
 	// overload for simpler function calling
 	public bool CanPlace(Structure structure, out string error, Structure ignore = null)
 	{
@@ -187,7 +187,7 @@ public partial class StructureGraph : Node2D
 		Changed();
 		return true;
 	}
-	
+
 	// overload for simpler function calling
 	public bool TryPlace(Structure structure, out Structure placed, out string error)
 	{
@@ -260,31 +260,54 @@ public partial class StructureGraph : Node2D
 	private void ConnectToRoad(Structure structure)
 	{
 		if (structure.AccessRoad != null)
-		{
-			RoadSegment previous = structure.AccessRoad;
-			IEnumerable<Lane> incoming = previous.A == structure.AccessCell ? previous.LanesBtoA : previous.LanesAtoB;
-			IEnumerable<Lane> outgoing = previous.A == structure.AccessCell ? previous.LanesAtoB : previous.LanesBtoA;
-			foreach (Lane lane in incoming)
-			{
-				_lanes.Disconnect(lane.Id, structure.EntryLane.Id);
-			}
-			foreach (Lane lane in outgoing)
-			{
-				_lanes.Disconnect(structure.ExitLane.Id, lane.Id);
-			}
-		}
+	  		{
+	 			RoadSegment previous = structure.AccessRoad;
+	 			IEnumerable<Lane> incoming = previous.A == structure.AccessCell ? previous.LanesBtoA : previous.LanesAtoB;
+	 			IEnumerable<Lane> outgoing = previous.A == structure.AccessCell ? previous.LanesAtoB : previous.LanesBtoA;
+	 			foreach (Lane lane in incoming)
+	 			{
+					_lanes.Disconnect(lane.Id, structure.EntryLane.Id);
+	 			}
+	 			foreach (Lane lane in outgoing)
+	 			{
+					_lanes.Disconnect(structure.ExitLane.Id, lane.Id);
+	 			}
+	  		}
 
 		structure.AccessRoad = null;
 		structure.AccessCell = null;
 
-		foreach (Vector2I cell in structure.GetRoadAccessCells())
+		var accessCells = structure.GetRoadAccessCells().ToList();
+
+		Vector2I? targetCell = accessCells
+			.Cast<Vector2I?>()
+			.FirstOrDefault(c => _roads.Segments.Any(s => s.A == c || s.B == c));
+
+		if (targetCell == null)
 		{
-			RoadSegment road = _roads.Segments.FirstOrDefault(s => s.A == cell || s.B == cell);
-			if (road == null) continue;
-			structure.AccessRoad = road;
-			structure.AccessCell = cell;
-			IEnumerable<Lane> incoming = road.A == cell ? road.LanesBtoA : road.LanesAtoB;
-			IEnumerable<Lane> outgoing = road.A == cell ? road.LanesAtoB : road.LanesBtoA;
+			foreach (Vector2I cell in accessCells)
+			{
+				if (!_roads.SplitRoadAt(cell))
+				{
+					if (structure.AccessRoad != null) return;
+
+					targetCell = cell;
+					break;
+				}
+			}
+		}
+
+		if (targetCell is not Vector2I cellToConnect) return;
+
+		var connectedSegments = _roads.Segments.Where(s => s.A == cellToConnect || s.B == cellToConnect).ToList();
+		if (connectedSegments.Count == 0) return;
+
+		structure.AccessRoad = connectedSegments[0];
+		structure.AccessCell = cellToConnect;
+		foreach (RoadSegment road in connectedSegments)
+		{
+			IEnumerable<Lane> incoming = road.A == cellToConnect ? road.LanesBtoA : road.LanesAtoB;
+			IEnumerable<Lane> outgoing = road.A == cellToConnect ? road.LanesAtoB : road.LanesBtoA;
 			foreach (Lane lane in incoming)
 			{
 				_lanes.Connect(lane.Id, structure.EntryLane.Id);
@@ -293,7 +316,6 @@ public partial class StructureGraph : Node2D
 			{
 				_lanes.Connect(structure.ExitLane.Id, lane.Id);
 			}
-			return;
 		}
 	}
 
@@ -313,13 +335,13 @@ public partial class StructureGraph : Node2D
 	{
 		Vector2I hoveredCell = _roads.GlobalToCell(GetGlobalMousePosition());
 		bool showPreview = _ui.CurrentTool == ToolType.Structure && Selected == null &&
-			!_roads.IsDeleteSelecting && GetViewport().GuiGetHoveredControl() == null;
+			!_roads.IsRectDragging && GetViewport().GuiGetHoveredControl() == null;
 		bool previewChanged = showPreview != _showPreview;
 		bool hoveredCellChanged = hoveredCell != _hoverCell;
 
 		_hoverCell = hoveredCell;
 		_showPreview = showPreview;
-		
+
 		if (previewChanged || (_showPreview && hoveredCellChanged))
 		{
 			QueueRedraw();
@@ -332,7 +354,7 @@ public partial class StructureGraph : Node2D
 		if (_ui.IsSimulating) return;
 		if (@event is InputEventKey key && key.Pressed && !key.Echo &&
 			(key.PhysicalKeycode == Key.R || key.Keycode == Key.R) && Selected == null &&
-			_ui.CurrentTool == ToolType.Structure && !_roads.IsDeleteSelecting &&
+			_ui.CurrentTool == ToolType.Structure && !_roads.IsRectDragging &&
 			!key.CtrlPressed && !key.AltPressed && !key.MetaPressed &&
 			GetViewport().GuiGetFocusOwner() is not LineEdit and not TextEdit)
 		{
@@ -347,7 +369,7 @@ public partial class StructureGraph : Node2D
 			return;
 		}
 		if (@event is not InputEventMouseButton mouse || mouse.ButtonIndex != MouseButton.Left ||
-			!mouse.Pressed || mouse.ShiftPressed || _roads.IsDeleteSelecting) return;
+			!mouse.Pressed || mouse.ShiftPressed || _roads.IsRectDragging) return;
 		if (_ui.CurrentTool != ToolType.Structure && _ui.CurrentTool != ToolType.None) return;
 
 		Vector2I cell = _roads.GlobalToCell(GetGlobalMousePosition());
@@ -360,7 +382,12 @@ public partial class StructureGraph : Node2D
 			if (!TryPlace(cell, DraftType, DraftSize, DraftParkingRows, out _, out string error, DraftDriverCount, DraftRotationSteps))
 				PlacementRejected?.Invoke(error);
 		}
-		else Select(null);
+		else
+		{
+			Select(null);
+			// with no tool, let the road graph see the click too (it may be an intersection)
+			if (_ui.CurrentTool == ToolType.None) return;
+		}
 		GetViewport().SetInputAsHandled();
 	}
 
@@ -383,7 +410,7 @@ public partial class StructureGraph : Node2D
 		}
 	}
 
-	// reusable styles 
+	// reusable styles
 	private void CreateStyles()
 	{
 		Color border = new Color(0.97f, 0.99f, 1.0f);
@@ -439,6 +466,11 @@ public partial class StructureGraph : Node2D
 		{
 			ParkingLayout parking = structure?.Parking ?? new ParkingLayout(anchor, size, parkingRows, cellSize, _roads.RoadWidth);
 			DrawParkingSpaces(parking, structure);
+			DrawRoadAccess(parking.Lot.End.Y, ParkingColor, structure);
+		}
+		else
+		{
+			DrawRoadAccess(roof.End.Y, _roads.RoadColor, structure);
 		}
 		DrawBuilding(roof, type);
 
@@ -629,31 +661,36 @@ public partial class StructureGraph : Node2D
 		DrawRect(walkway, new Color(0.87f, 0.9f, 0.92f));
 	}
 
-	// draws the driveway to the building's connected road endpoint
-	// TODO: improve the look of this
-	private void DrawRoadAccess(Rect2 lot, Structure structure)
+	// joins the house or lot to the road
+	private void DrawRoadAccess(float frontY, Color color, Structure structure)
 	{
 		if (structure?.AccessCell is not Vector2I access)
 		{
 			return;
 		}
 
-		Vector2 roadCenter = _roads.CellToLocalCenter(access);
-		Vector2 entrance = new Vector2(roadCenter.X, lot.End.Y - 2);
-		DrawLine(entrance, roadCenter, new Color(0.97f, 0.99f, 1), _roads.RoadWidth + 4, true);
-		DrawLine(entrance, roadCenter, _roads.RoadColor, _roads.RoadWidth, true);
+		Vector2 roadCenter = structure.GetPlacementTransform().AffineInverse() * _roads.CellToLocalCenter(access);
+		float width = Mathf.Clamp(_roads.RoadWidth, 1, _roads.CellSize);
+		float roadEdge = roadCenter.Y - width * 0.5f;
+		// overlap the rounded road end so the background doesn't show through
+		DrawRect(new Rect2(roadCenter.X - width * 0.5f, frontY - 2, width, roadCenter.Y - frontY + 3), color);
+		if (structure.Parking != null)
+		{
+			DrawLine(new Vector2(roadCenter.X, frontY + 3), new Vector2(roadCenter.X, roadEdge - 3),
+				new Color(0.96f, 0.98f, 1, 0.75f), Mathf.Max(1, width * 0.04f), true);
+		}
 	}
-	
+
 	private int _batchDepth;
 	private bool _changedWhileBatching;
-	
+
 	public void BeginBatch() => _batchDepth++;
-	
-	public void EndBatch() 
+
+	public void EndBatch()
 	{
 		if (_batchDepth == 0) return;
 		if (--_batchDepth > 0) return;
-		
+
 		if (_changedWhileBatching)
 		{
 			_changedWhileBatching = false;
@@ -670,7 +707,7 @@ public partial class StructureGraph : Node2D
 			structure.AccessRoad = null;
 			structure.AccessCell = null;
 		}
-		
+
 		_structures.Clear();
 		if (Selected != null) Select(null);
 		Changed();

@@ -1,7 +1,7 @@
 using Godot;
 using System.Collections.Generic;
 
-public enum ToolType { None, Road, Junction, Structure, Home, Roundabout }
+public enum ToolType { None, Road, Junction, Structure, Home, Roundabout, Erase}
 
 public partial class ToolBox : Control
 {
@@ -20,11 +20,12 @@ public partial class ToolBox : Control
 	// registers the tool buttons and shows the first page
 	public override void _Ready()
 	{
+		_buttons[ToolType.Erase] = GetNode<Button>("PanelContainer/ToolBoxButtons/EditButtons/EraseButton");
+
 		_buttons[ToolType.Road] = GetNode<Button>("PanelContainer/ToolBoxButtons/RoadButton");
 		_buttons[ToolType.Junction] = GetNode<Button>("PanelContainer/ToolBoxButtons/JunctionButton");
 		_buttons[ToolType.Structure] = GetNode<Button>("PanelContainer/ToolBoxButtons/BuildingsButton");
 		_buttons[ToolType.Home] = GetNode<Button>("PanelContainer/ToolBoxButtons/HomeButton");
-		_buttons[ToolType.Roundabout] = GetNode<Button>("PanelContainer/ToolBoxButtons/RoundaboutButton");
 		foreach (Button button in _buttons.Values)
 		{
 			button.Pressed += ReportSelected;
@@ -38,7 +39,6 @@ public partial class ToolBox : Control
 			_buttons[ToolType.Junction],
 			_buttons[ToolType.Structure],
 			_buttons[ToolType.Home],
-			_buttons[ToolType.Roundabout],
 		});
 
 		_prev = GetNode<Button>("PanelContainer/ToolBoxButtons/PrevButton");
@@ -83,11 +83,23 @@ public partial class ToolBox : Control
 
 		EmitSignal(SignalName.ToolSelected, (int)tool);
 	}
+	
+	// toggles erase on/off, as if the erase button was clicked
+	public void ToggleErase()
+	{
+		Button erase = _buttons[ToolType.Erase];
+		if (erase.Disabled) return; // locked while simulating
+
+		SelectTool(erase.ButtonPressed ? ToolType.None : ToolType.Erase);
+	}
 
 	// locks the tools while the simulation runs
 	public void SetDisabled(bool disabled)
 	{
 		foreach (Button button in _buttons.Values)
 			button.Disabled = disabled || _unavailable.Contains(button);
+
+		_prev.Disabled = disabled;
+		_next.Disabled = disabled;
 	}
 }

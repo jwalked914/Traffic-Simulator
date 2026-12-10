@@ -1,0 +1,57 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://f6ubaa2vqmbx" path="res://scripts/ui/DriverPersonalitiesDialog.cs" id="1_dialog"]
+
+[node name="DriverPersonalitiesDialog" type="ConfirmationDialog"]
+title = "Driver Personalities"
+initial_position = 2
+size = Vector2i(380, 200)
+unresizable = true
+transient = true
+exclusive = true
+visible = false
+ok_button_text = "Save"
+dialog_hide_on_ok = false
+script = ExtResource("1_dialog")
+
+[node name="Fields" type="VBoxContainer" parent="."]
+theme_override_constants/separation = 12
+
+[node name="Description" type="Label" parent="Fields"]
+layout_mode = 2
+text = "Normal drivers fill the remainder."
+
+[node name="Percentages" type="GridContainer" parent="Fields"]
+layout_mode = 2
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 8
+columns = 2
+
+[node name="PassiveLabel" type="Label" parent="Fields/Percentages"]
+layout_mode = 2
+text = "Passive"
+
+[node name="Passive" type="SpinBox" parent="Fields/Percentages"]
+layout_mode = 2
+size_flags_horizontal = 3
+suffix = "%"
+custom_arrow_step = 5.0
+
+[node name="AggressiveLabel" type="Label" parent="Fields/Percentages"]
+layout_mode = 2
+text = "Aggressive"
+
+[node name="Aggressive" type="SpinBox" parent="Fields/Percentages"]
+layout_mode = 2
+size_flags_horizontal = 3
+suffix = "%"
+custom_arrow_step = 5.0
+
+[node name="NormalLabel" type="Label" parent="Fields/Percentages"]
+layout_mode = 2
+text = "Normal"
+
+[node name="Normal" type="Label" parent="Fields/Percentages"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "100%"

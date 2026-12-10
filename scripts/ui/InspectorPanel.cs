@@ -29,6 +29,18 @@ public partial class InspectorPanel : Control
 	public int ChosenParkingRows => (int)_parkingRowsInput.Value;
 	public int ChosenDriverCount => (int)_driverCountInput.Value;
 
+	public event Action<JunctionTemplateType> JunctionTemplateChanged;
+	public JunctionTemplateType ChosenTemplate => (JunctionTemplateType)_templateOption.GetSelectedId();
+
+	public event Action<SignalType> SignalTypeChanged;
+	public SignalType ChosenSignal => (SignalType)_signalOption.GetSelectedId();
+
+	// signal given to templates placed with the junction tool
+	public event Action<SignalType> PlacementSignalChanged;
+	public SignalType PlacementSignal { get; private set; } = SignalType.None;
+	// true while the dropdown edits a picked intersection instead of the placement signal
+	private bool _editingJunction;
+
 	// roads values and buttons
 	private Label _laneValue;
 	private Label _speedValue;
@@ -37,11 +49,14 @@ public partial class InspectorPanel : Control
 	private Button _decreaseSpeedButton;
 	private Button _increaseSpeedButton;
 
-	private Control _lanesField;
 	private Control _speedField;
 	private Control _signalField;
+	private Control _templateField;
+	private OptionButton _templateOption;
+	private OptionButton _signalOption;
 	private VBoxContainer _buildingFields;
-	private Control _typeIcon;
+	private TextureRect _typeIcon;
+	private Texture2D _roadIcon;
 	private Label _titleLabel;
 	private Label _typeLabel;
 	private Label _subtitleLabel;
@@ -76,6 +91,8 @@ public partial class InspectorPanel : Control
     {
         FindControls();
         PopulateBuildingTypes();
+        PopulateJunctionTemplates();
+        PopulateSignalTypes();
         LoadBuildingSettings(_buildingDefaults[ChosenType]);
         ConnectEvents();
         RefreshRoadLabels();
@@ -89,10 +106,13 @@ public partial class InspectorPanel : Control
         _titleLabel = content.GetNode<Label>("HeaderRow/SelectedObjectLabel");
         _typeLabel = content.GetNode<Label>("TypeLabel");
         _subtitleLabel = content.GetNode<Label>("TypeSubtitle");
-        _typeIcon = content.GetNode<Control>("TypeIcon");
-        _lanesField = content.GetNode<Control>("LanesField");
+        _typeIcon = content.GetNode<TextureRect>("TypeIcon");
+        _roadIcon = GD.Load<Texture2D>("res://assets/template_straight.svg");
         _speedField = content.GetNode<Control>("SpeedField");
         _signalField = content.GetNode<Control>("SignalField");
+        _templateField = content.GetNode<Control>("TemplateField");
+        _templateOption = _templateField.GetNode<OptionButton>("OptionButton");
+        _signalOption = _signalField.GetNode<OptionButton>("OptionButton");
 
         _buildingFields = content.GetNode<VBoxContainer>("StructureFields");
         _buildingType = _buildingFields.GetNode<OptionButton>("BuildingType");
@@ -135,6 +155,38 @@ public partial class InspectorPanel : Control
         }
     }
 
+    private static Texture2D TemplateIcon(JunctionTemplateType type) =>
+        GD.Load<Texture2D>($"res://assets/template_{type.ToString().ToLower()}.svg");
+
+    // keep dropdown choices matched to the junction templates
+    private void PopulateJunctionTemplates()
+    {
+        _templateOption.Clear();
+        foreach (JunctionTemplateType type in Enum.GetValues<JunctionTemplateType>())
+        {
+            _templateOption.AddItem(type.ToString(), (int)type);
+        }
+        _templateOption.Select(0);
+    }
+
+    // keep dropdown choices matched to the signal types
+    private void PopulateSignalTypes()
+    {
+        _signalOption.Clear();
+        foreach (SignalType type in Enum.GetValues<SignalType>())
+        {
+            string name = type switch
+            {
+                SignalType.AllWayStop => "All-way stop",
+                SignalType.TwoWayStop => "Two-way stop",
+                SignalType.TrafficLight => "Traffic light",
+                _ => "None"
+            };
+            _signalOption.AddItem(name, (int)type);
+        }
+        _signalOption.Select(0);
+    }
+
     // sends button actions and field changes to the rest of the ui
     private void ConnectEvents()
     {
@@ -144,6 +196,25 @@ public partial class InspectorPanel : Control
         _deleteButton.Pressed += () => DeleteRequested?.Invoke();
 
         _buildingType.ItemSelected += OnBuildingTypeSelected;
+        _templateOption.ItemSelected += _ =>
+        {
+            _typeIcon.Texture = TemplateIcon(ChosenTemplate);
+            JunctionTemplateChanged?.Invoke(ChosenTemplate);
+        };
+        _signalOption.ItemSelected += _ =>
+        {
+            if (_updatingControls) return;
+
+            if (_editingJunction)
+            {
+                SignalTypeChanged?.Invoke(ChosenSignal);
+            }
+            else
+            {
+                PlacementSignal = ChosenSignal;
+                PlacementSignalChanged?.Invoke(PlacementSignal);
+            }
+        };
         _widthInput.ValueChanged += _ => OnDraftChanged();
         _heightInput.ValueChanged += _ => OnDraftChanged();
         _parkingRowsInput.ValueChanged += _ => OnDraftChanged();
@@ -186,7 +257,9 @@ public partial class InspectorPanel : Control
     public void ShowForTool(ToolType tool)
     {
         _selectedStructure = null;
+        _editingJunction = false;
         ShowFieldsForTool(tool);
+        _typeIcon.Texture = tool == ToolType.Junction ? TemplateIcon(ChosenTemplate) : _roadIcon;
 
         if (tool == ToolType.Structure)
         {
@@ -195,6 +268,18 @@ public partial class InspectorPanel : Control
             _titleLabel.Text = "New building";
             _typeLabel.Text = "Click to place | Press R to rotate";
             _subtitleLabel.Text = "Click an existing building to edit";
+        }
+        else if (tool == ToolType.Junction)
+        {
+            _titleLabel.Text = "Junction Tool";
+            _typeLabel.Text = "Click to place | Press R to rotate";
+            _subtitleLabel.Text = "New junctions get the signal below";
+
+            // the dropdown shows the placement signal until an intersection is picked
+            SetTwoWayLabel("Two-way stop");
+            _updatingControls = true;
+            _signalOption.Select(_signalOption.GetItemIndex((int)PlacementSignal));
+            _updatingControls = false;
         }
         else
         {
@@ -206,6 +291,33 @@ public partial class InspectorPanel : Control
         SetMessage("");
         RefreshDetails();
     }
+
+	// same signal either way; only the name changes to match how many signs there are
+	private void SetTwoWayLabel(string label) =>
+		_signalOption.SetItemText(_signalOption.GetItemIndex((int)SignalType.TwoWayStop), label);
+
+	// shows the signal settings of the intersection picked with the junction tool
+	// stopSigns: how many approaches stop, so a two-way stop with a single sign reads "One-way stop"
+	public void ShowJunction(Vector2I cell, SignalSettings signal, int roadCount, int stopSigns)
+	{
+		SetTwoWayLabel(signal.Type == SignalType.TwoWayStop && stopSigns == 1 ? "One-way stop" : "Two-way stop");
+
+		_selectedStructure = null;
+		ShowFieldsForTool(ToolType.Junction);
+		_typeIcon.Texture = TemplateIcon(roadCount >= 4 ? JunctionTemplateType.FourWay : JunctionTemplateType.T);
+		_templateField.Visible = false;
+		_editingJunction = true;
+
+		_updatingControls = true;
+		_signalOption.Select(_signalOption.GetItemIndex((int)signal.Type));
+		_updatingControls = false;
+
+		_titleLabel.Text = "Selected: Intersection";
+		_typeLabel.Text = $"Grid ({cell.X}, {cell.Y})";
+		_subtitleLabel.Text = signal.Type == SignalType.TwoWayStop
+			? "R swaps the main road | Esc to deselect"
+			: "Pick a signal | Esc to deselect";
+	}
 
 	// loads a selected building's settings into the inspector
 	public void ShowStructure(Structure structure)
@@ -230,9 +342,9 @@ public partial class InspectorPanel : Control
 		bool junctionSelected = tool == ToolType.Junction;
 		bool buildingSelected = tool == ToolType.Structure;
 
-		_lanesField.Visible = roadSelected;
-		_speedField.Visible = roadSelected;
 		_signalField.Visible = junctionSelected;
+		_speedField.Visible = roadSelected;
+		_templateField.Visible = junctionSelected;
 		_buildingFields.Visible = buildingSelected;
 		_typeIcon.Visible = !buildingSelected;
 		Visible = roadSelected || junctionSelected || buildingSelected;
@@ -278,6 +390,9 @@ public partial class InspectorPanel : Control
         _deleteButton.Visible = hasSelection;
         _newButton.Visible = hasSelection;
 
+        _detailsLabel.Visible = ChosenType != StructureType.House;
+        if (!_detailsLabel.Visible) return;
+
         if (Structure.IsTrafficEndpoint(ChosenType))
         {
             _detailsLabel.Text = _selectedStructure?.IsConnected == true
@@ -286,20 +401,10 @@ public partial class InspectorPanel : Control
             return;
         }
 
-        if (ChosenType == StructureType.House)
-        {
-            string access = _selectedStructure?.IsConnected == true
-				? $"Road access: {_selectedStructure.AccessCell}"
-				: "Connect a road next to the house's front edge.";
-            _detailsLabel.Text = access + "TODO";
-            return;
-        }
-
         if (_selectedStructure == null)
         {
             var parking = new ParkingLayout(Vector2I.Zero, ChosenSize, ChosenParkingRows, _cellSize, _roadWidth);
-            _detailsLabel.Text = $"Parking capacity: {parking.Capacity}\n" +
-				"Connect a road at the lot's entrance.";
+			_detailsLabel.Text = $"Parking capacity: {parking.Capacity}\n";
             return;
         }
 
